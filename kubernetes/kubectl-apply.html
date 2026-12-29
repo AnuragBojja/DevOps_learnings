@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kubectl apply, Step by Step</title>
+<meta name="claude:search" content="An animated thirteen-step walkthrough of kubectl apply on an EKS cluster: API server, etcd, controllers, scheduler, kubelet, containerd, Service traffic and self-healing. Step through a dark cluster map from one YAML file to two running Pods.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../assets/flow.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="topnav" aria-label="Topics">
+    <a class="home" href="../main.html">← All topics</a>
+    <a href="../linux/command-pipeline.html">Linux</a>
+    <a href="../docker/docker-run.html">Docker</a>
+    <a href="../kubernetes/kubectl-apply.html" aria-current="page">Kubernetes</a>
+    <a href="../jenkins/pipeline-run.html">Jenkins</a>
+    <a href="../github-actions/workflow-run.html">GitHub Actions</a>
+    <a href="../terraform/terraform-apply.html">Terraform</a>
+  </nav>
+
+<header>
+  <h1>What happens after <code>kubectl apply -f frontend.yaml</code></h1>
+  <p>A Deployment named <b>frontend</b> with 2 replicas, applied to the <b>roboshop</b> namespace on an EKS cluster. Step through it and watch each request move between your machine, the control plane and the worker nodes.</p>
+  <div class="legend">
+    <span class="c-client"><i></i><b>Your machine</b> where you type the command</span>
+    <span class="c-cp"><i></i><b>Control plane</b> cluster level</span>
+    <span class="c-node"><i></i><b>Worker nodes</b> node level</span>
+    <span class="c-mix mv"><i></i><b>Request or watch event</b></span>
+  </div>
+</header>
+
+<div id="flow"><noscript>This walkthrough needs JavaScript to run.</noscript></div>
+
+<section class="ref">
+  <h3>What runs where</h3>
+  <div class="cards">
+    <div class="c-client"><h4>Your machine</h4><dl>
+      <dt>kubectl</dt><dd>Turns your YAML into HTTPS calls to the API server. Exits as soon as the object is saved.</dd>
+      <dt>~/.kube/config</dt><dd>Cluster endpoint, CA cert, and how to get a token (<code>aws eks get-token</code> on EKS).</dd>
+      <dt>frontend.yaml</dt><dd>Your desired state. Only a request until the API server stores it.</dd>
+    </dl></div>
+    <div class="c-cp"><h4>Control plane · cluster level</h4><dl>
+      <dt>kube-apiserver</dt><dd>Authenticates, authorizes, admits, validates, then reads and writes etcd. Every component goes through it.</dd>
+      <dt>etcd</dt><dd>The cluster's database: every object, its spec and its status.</dd>
+      <dt>kube-scheduler</dt><dd>Sets <code>spec.nodeName</code> on new Pods. Never starts containers.</dd>
+      <dt>kube-controller-manager</dt><dd>Deployment, ReplicaSet, EndpointSlice, Node and other loops that keep actual state matching desired state.</dd>
+    </dl></div>
+    <div class="c-node"><h4>Worker node · node level</h4><dl>
+      <dt>kubelet</dt><dd>Watches for Pods bound to its node, starts them through the runtime, runs probes, reports status.</dd>
+      <dt>containerd</dt><dd>Pulls images and runs containers (CRI). The pause container holds each Pod's network.</dd>
+      <dt>VPC CNI</dt><dd>Gives each Pod a real VPC IP from the node's ENIs.</dd>
+      <dt>kube-proxy</dt><dd>Programs iptables/IPVS so a Service's ClusterIP reaches ready Pod IPs.</dd>
+    </dl></div>
+  </div>
+  <div class="rules">
+    <p><b>apply only saves a record</b>kubectl is done after step 4. Pods running is the result of controllers and kubelets reacting afterwards.</p>
+    <p><b>Everything is a watch loop</b>Each component watches the API server, compares desired with actual, and acts on the difference. Nothing is a one-time script.</p>
+    <p><b>Debug by step</b>Rejected = steps 2–3. Pending = step 7 (scheduler). ContainerCreating = 9–10. CrashLoop / not Ready = 10–11. No traffic = 12.</p>
+  </div>
+</section>
+</div>
+
+<script src="../assets/flow.js"></script>
+<script>
+(function(){
+const DEP=s=>['deployment/frontend',s], RS=s=>['replicaset/frontend-6c8f9d7b5',s];
+const A='pod/frontend-6c8f9d7b5-x7k2p', B='pod/frontend-6c8f9d7b5-m4qzt', C='pod/frontend-6c8f9d7b5-r9wds';
+const N1='node-1', N2='node-2', IA='10.0.1.57', IB='10.0.2.84';
+const D0=DEP(['idle','0/2 ready']), D2=DEP(['ok','2/2 ready · Available']);
+const R0=RS(['idle','desired 2 · current 2 · ready 0']), R2=RS(['idle','desired 2 · current 2 · ready 2']);
+const pods=(k,s,a,b)=>[[A,[k,s],N1,a],[B,[k,s],N2,b]];
+const both=(k,s)=>({podA:[k,s],podB:[k,s]});
+const PAUSE={pause:['idle','holds network']}, APP={app:['ok','nginx · port 80']};
+Flow({
+ key:'kubernetes', view:[1100,632], label:'Diagram of kubectl, control plane components and two worker nodes',
+ stateTitle:'What the cluster has stored now', cols:['Object','Status','Node','IP'], empty:'Nothing stored in the cluster yet. etcd has no frontend objects.',
+ zones:[
+  {c:'client',x:20,y:50,w:220,h:400,l:'YOUR MACHINE',s:'laptop · bastion · Jenkins agent'},
+  {c:'client',x:20,y:478,w:220,h:118,l:'REGISTRY'},
+  {c:'cp',x:280,y:50,w:420,h:560,l:'CONTROL PLANE',s:'run by AWS on EKS'},
+  {c:'node',x:740,y:50,w:340,h:560,l:'WORKER NODES',s:'EC2 in your VPC'}],
+ frames:[{x:756,y:106,w:308,h:294,l:'node-1 · ip-10-0-1-23'},{x:756,y:418,w:308,h:178,l:'node-2 · ip-10-0-2-41'}],
+ nodes:[
+  {id:'yaml',c:'client',x:36,y:110,w:90,h:62,t:'frontend',s:'.yaml file'},
+  {id:'kcfg',c:'client',x:134,y:110,w:90,h:62,t:'kubeconfig',s:'cluster + user'},
+  {id:'kubectl',c:'client',x:36,y:290,w:188,h:70,t:'kubectl',s:'a REST client for the API'},
+  {id:'reg',c:'client',x:36,y:516,w:188,h:64,t:'ECR / Docker Hub',s:'image frontend:v1'},
+  {id:'api',c:'cp',x:300,y:104,w:380,h:116,t:'kube-apiserver',s:'the only way in · the only thing that talks to etcd',chips:[['c_authn','AuthN'],['c_authz','AuthZ·RBAC'],['c_admit','Admission'],['c_valid','Validate']]},
+  {id:'etcd',c:'cp',x:300,y:262,w:150,h:80,t:'etcd',s:['key-value store','desired + actual state']},
+  {id:'sched',c:'cp',x:530,y:262,w:150,h:80,t:'kube-scheduler',s:['picks a node','for each Pod']},
+  {id:'cm',c:'cp',x:300,y:382,w:380,h:126,t:'kube-controller-manager',s:'control loops: watch → compare → act',chips:[['c_deploy',['Deployment','controller']],['c_rs',['ReplicaSet','controller']],['c_eps',['EndpointSlice','controller']]]},
+  {id:'k1',c:'node',x:772,y:138,w:132,h:50,t:'kubelet',s:'node agent'},
+  {id:'kp1',c:'node',x:916,y:138,w:132,h:50,t:'kube-proxy',s:'Service rules'},
+  {id:'crd',c:'node',x:772,y:202,w:132,h:50,t:'containerd',s:'CRI runtime'},
+  {id:'cni',c:'node',x:916,y:202,w:132,h:50,t:'VPC CNI',s:'gives Pod an IP'},
+  {id:'k2',c:'node',x:772,y:454,w:132,h:50,t:'kubelet',s:'node agent'},
+  {id:'kp2',c:'node',x:916,y:454,w:132,h:50,t:'kube-proxy',s:'Service rules'}],
+ cards:[
+  {id:'podA',under:1,x:772,y:270,w:276,h:116,t:'pod frontend-…-x7k2p',st:'no Pod on this node yet'},
+  {id:'podB',x:772,y:518,w:276,h:62,t:'pod frontend-…-m4qzt',st:'no Pod on this node yet'},
+  {id:'pause',x:784,y:322,w:108,h:52,t:'pause',st:''},
+  {id:'app',x:902,y:322,w:134,h:52,t:'frontend',st:''}],
+ edges:{
+  e_yaml:'M81 172 L81 290', e_kcfg:'M179 172 L179 290', e_kubectl_api:'M224 325 C262 325 262 165 300 165',
+  e_api_etcd:'M375 220 L375 262', e_api_sched:'M605 220 L605 262', e_api_cm:'M490 220 L490 382',
+  e_api_k1:'M680 150 C728 150 728 163 772 163', e_api_k2:'M680 205 C738 205 738 479 772 479',
+  e_api_kp1:'M680 128 C722 128 722 100 760 100 L982 100 L982 138', e_k1_crd:'M838 188 L838 202',
+  e_crd_cni:'M904 227 L916 227', e_crd_pod:'M838 252 L838 270',
+  e_reg_crd:'M224 552 L250 552 Q262 552 262 564 L262 608 Q262 620 274 620 L700 620 Q712 620 712 608 L712 239 Q712 227 724 227 L772 227'},
+ notes:[[300,546,'Components never call each other directly.'],[300,564,'They all watch and write through the API server.'],[300,590,'─ ─ ─ dashed line = a watch or an HTTPS call']],
+ steps:[
+{w:'client',wl:'Your machine',short:'Read files',
+ t:'kubectl reads your YAML and kubeconfig',on:['yaml','kcfg','kubectl'],
+ flows:[{p:'e_yaml',m:'frontend.yaml → kubectl: parse YAML into a Deployment object (JSON)'},{p:'e_kcfg',m:'kubeconfig → kubectl: which cluster, which user, how to get a token'}],
+ lead:'This step happens only on the machine where you typed the command. Nothing has contacted the cluster yet.',
+ b:['kubectl parses frontend.yaml into JSON and checks that <code>apiVersion: apps/v1</code> and <code>kind: Deployment</code> are known.',
+    'It reads <code>~/.kube/config</code>. The current context picks the cluster API endpoint, its CA certificate and your user entry.',
+    'On EKS the user entry runs <code>aws eks get-token</code>, which turns your IAM identity into a short-lived bearer token.'],
+ term:'$ kubectl config current-context\narn:aws:eks:us-east-1:111122223333:cluster/roboshop\n\n# see exactly what kubectl will send, without sending it\n$ kubectl apply -f frontend.yaml --dry-run=client -o yaml',
+ rows:[]},
+{w:'mix',wl:'Your machine → control plane',short:'HTTPS call',
+ t:'kubectl sends an HTTPS request to the API server',on:['kubectl','api'],
+ flows:[{p:'e_kubectl_api',m:'kubectl → kube-apiserver: GET deployments/frontend → 404, so POST /apis/apps/v1/namespaces/roboshop/deployments'}],
+ lead:'kubectl is a REST client. Inside the cluster it talks to exactly one thing: the API server, over HTTPS on port 443.',
+ b:['First a GET to see whether <code>frontend</code> already exists. It doesn\'t, so kubectl sends a POST to create it.',
+    'If it already existed, kubectl would compare your file, the live object and the last-applied annotation, then send a PATCH. That\'s why <code>apply</code> works for both create and update.',
+    'The request carries the bearer token from step 1, and kubectl verifies the server with the cluster CA certificate.'],
+ term:'$ kubectl apply -f frontend.yaml -v=6\nGET  https://ABC123.gr7.us-east-1.eks.amazonaws.com/apis/apps/v1/namespaces/roboshop/deployments/frontend 404 Not Found\nPOST https://ABC123.gr7.us-east-1.eks.amazonaws.com/apis/apps/v1/namespaces/roboshop/deployments 201 Created',
+ rows:[]},
+{w:'cp',wl:'Control plane',short:'Auth & admission',
+ t:'The API server checks the request',on:['api'],
+ flows:[{c:'c_authn',m:'Authentication: token is valid → IAM role mapped to a Kubernetes user and groups'},{c:'c_authz',m:'Authorization (RBAC): may this user create deployments in roboshop? → yes'},{c:'c_admit',m:'Mutating admission: fill in defaults (strategy, revisionHistoryLimit, imagePullPolicy …)'},{c:'c_valid',m:'Validation: schema OK, selector matches labels, quotas and policies pass'}],
+ lead:'Before anything is saved, the request passes four gates inside kube-apiserver. If any gate fails you get an error in your terminal and nothing is stored.',
+ b:['<b>Authentication</b>: who are you? EKS checks the token and maps your IAM user or role to a Kubernetes user and groups (access entries or the <code>aws-auth</code> ConfigMap).',
+    '<b>Authorization (RBAC)</b>: may this user <i>create deployments</i> in namespace <code>roboshop</code>? If not, 403 Forbidden.',
+    '<b>Mutating admission</b>: adds defaults you didn\'t write, such as RollingUpdate 25%/25%, <code>revisionHistoryLimit: 10</code> and the default service account. Webhooks can inject sidecars here.',
+    '<b>Validation</b>: schema check, then validating admission such as ResourceQuota, Pod Security, Kyverno or OPA.'],
+ term:'$ kubectl auth can-i create deployments -n roboshop\nyes\n\n# typical errors from this step\nError from server (Forbidden): deployments.apps is forbidden: User "dev" cannot create resource "deployments" ...\nThe Deployment "frontend" is invalid: spec.template.metadata.labels: Invalid value: ... `selector` does not match template `labels`',
+ rows:[]},
+{w:'cp',wl:'Control plane',short:'Saved in etcd',
+ t:'Desired state is saved in etcd and kubectl exits',on:['api','etcd','kubectl'],
+ flows:[{p:'e_api_etcd',m:'kube-apiserver → etcd: write /registry/deployments/roboshop/frontend'},{p:'-e_api_etcd',m:'etcd → kube-apiserver: committed by quorum, resourceVersion assigned'},{p:'-e_kubectl_api',m:'kube-apiserver → kubectl: 201 Created'}],
+ lead:'The Deployment is now a record in etcd, and that is all apply does. No ReplicaSet, no Pod and no container exists yet.',
+ b:['etcd stores the object with a <code>uid</code>, a <code>resourceVersion</code> and <code>generation: 1</code>. etcd runs on several control-plane nodes, so a majority must confirm the write (Raft).',
+    'The API server answers <b>201 Created</b>. kubectl prints the line below and exits. Your terminal is finished while the cluster has only just started.',
+    'Everything after this is asynchronous: controllers watching the API server notice the new object and react.'],
+ term:'deployment.apps/frontend created\n\n$ kubectl get deploy frontend -n roboshop\nNAME       READY   UP-TO-DATE   AVAILABLE   AGE\nfrontend   0/2     0            0           1s',
+ rows:[D0]},
+{w:'cp',wl:'Control plane',short:'ReplicaSet created',
+ t:'The Deployment controller creates a ReplicaSet',on:['api','cm','etcd'],
+ flows:[{p:'e_api_cm',m:'watch event → Deployment controller: ADDED deployment/frontend'},{c:'c_deploy',m:'Deployment controller: no ReplicaSet matches this Pod template, so create one'},{p:'-e_api_cm',m:'Deployment controller → kube-apiserver: POST replicaset frontend-6c8f9d7b5 (replicas: 2)'},{p:'e_api_etcd',m:'kube-apiserver → etcd: store the ReplicaSet'}],
+ lead:'kube-controller-manager runs many control loops. Each keeps a long-lived WATCH open on the API server, so it hears about changes instantly instead of polling.',
+ b:['The Deployment controller sees that <code>frontend</code> has no ReplicaSet for its Pod template.',
+    'It hashes the template (<code>pod-template-hash: 6c8f9d7b5</code>) and creates ReplicaSet <code>frontend-6c8f9d7b5</code> with <code>replicas: 2</code> and an ownerReference back to the Deployment.',
+    'When you later change the image, it creates a new ReplicaSet and scales the old one down gradually. That\'s a rolling update, and the old ReplicaSet is what <code>kubectl rollout undo</code> returns to.'],
+ term:'$ kubectl get rs -n roboshop\nNAME                 DESIRED   CURRENT   READY   AGE\nfrontend-6c8f9d7b5   2         0         0       1s',
+ rows:[D0,RS(['idle','desired 2 · current 0'])]},
+{w:'cp',wl:'Control plane',short:'Pods created',
+ t:'The ReplicaSet controller creates two Pod objects',on:['api','cm','etcd'],
+ flows:[{p:'e_api_cm',m:'watch event → ReplicaSet controller: ADDED replicaset/frontend-6c8f9d7b5'},{c:'c_rs',m:'ReplicaSet controller: desired 2, current 0 → create 2 Pods'},{p:'-e_api_cm',m:'ReplicaSet controller → kube-apiserver: POST pod x7k2p, POST pod m4qzt'},{p:'e_api_etcd',m:'kube-apiserver → etcd: store both Pods with an empty nodeName'}],
+ lead:'The ReplicaSet controller compares desired (2) with current (0) and creates the difference.',
+ b:['Two Pod objects are created from the template: <code>frontend-6c8f9d7b5-x7k2p</code> and <code>frontend-6c8f9d7b5-m4qzt</code>.',
+    'Their <code>spec.nodeName</code> is empty, so their status is <b>Pending</b>. They exist only as records in etcd. No node knows about them yet.',
+    'This same compare-and-fix loop is what replaces a crashed or deleted Pod (step 13).'],
+ term:'$ kubectl get pods -n roboshop -o wide\nNAME                       READY   STATUS    IP       NODE\nfrontend-6c8f9d7b5-x7k2p   0/1     Pending   <none>   <none>\nfrontend-6c8f9d7b5-m4qzt   0/1     Pending   <none>   <none>',
+ rows:[D0,R0,[A,['wait','Pending']],[B,['wait','Pending']]]},
+{w:'cp',wl:'Control plane',short:'Scheduling',
+ t:'The scheduler picks a node for each Pod',on:['api','sched','etcd'],
+ flows:[{p:'e_api_sched',m:'watch event → kube-scheduler: 2 Pods with no nodeName'},{p:'-e_api_sched',m:'kube-scheduler → kube-apiserver: Binding x7k2p → node-1, m4qzt → node-2'},{p:'e_api_etcd',m:'kube-apiserver → etcd: set spec.nodeName on both Pods',set:both('ghost','assigned · waiting for kubelet')}],
+ lead:'kube-scheduler only decides where a Pod should run. It doesn\'t start anything itself.',
+ b:['<b>Filter</b>: drop nodes that can\'t fit the Pod, for example not enough CPU or memory for its <code>requests</code>, a nodeSelector or affinity mismatch, taints without tolerations, or a volume in another AZ.',
+    '<b>Score</b>: rank the remaining nodes, for example spreading replicas and preferring nodes with free resources or the image already cached.',
+    'It writes a Binding, which sets <code>spec.nodeName</code>. Here the two replicas land on different nodes.',
+    'If no node passes the filter, the Pod stays Pending with a <b>FailedScheduling</b> event such as <code>0/2 nodes are available: 2 Insufficient cpu</code>.'],
+ term:'$ kubectl describe pod frontend-6c8f9d7b5-x7k2p -n roboshop\nEvents:\n  Type    Reason     From               Message\n  Normal  Scheduled  default-scheduler  Successfully assigned roboshop/frontend-6c8f9d7b5-x7k2p to ip-10-0-1-23.ec2.internal',
+ rows:[D0,R0,...pods('wait','Pending')]},
+{w:'node',wl:'Worker nodes',short:'kubelet picks up',
+ t:'The kubelet on each node picks up its Pod',on:['api','k1','k2'],
+ flows:[{p:'e_api_k1',m:'watch event → kubelet on node-1: Pod x7k2p is bound to you',set:{podA:['wait','ContainerCreating']}},{p:'e_api_k2',m:'watch event → kubelet on node-2: Pod m4qzt is bound to you',set:{podB:['wait','ContainerCreating']}}],
+ lead:'The work now moves to the nodes. The kubelet is an agent on every node (a systemd service, not a Pod) that watches for Pods whose nodeName is its own.',
+ b:['The kubelet admits the Pod (checks it still fits on this node) and creates its directories.',
+    'It fetches the Secrets and ConfigMaps the Pod references, through the API server, and prepares the volumes.',
+    'The kubelet is the only Kubernetes component that actually starts containers. It does that through the container runtime in the next step.'],
+ term:'$ kubectl get pods -n roboshop -o wide\nNAME                       READY   STATUS              NODE\nfrontend-6c8f9d7b5-x7k2p   0/1     ContainerCreating   ip-10-0-1-23.ec2.internal\nfrontend-6c8f9d7b5-m4qzt   0/1     ContainerCreating   ip-10-0-2-41.ec2.internal',
+ rows:[D0,R0,...pods('busy','ContainerCreating')]},
+{w:'node',wl:'Worker nodes',short:'Sandbox + IP',
+ t:'The runtime creates the Pod sandbox and the CNI gives it an IP',on:['k1','crd','cni'],
+ flows:[{p:'e_k1_crd',m:'kubelet → containerd (CRI gRPC): RunPodSandbox'},{p:'e_crd_cni',m:'containerd → VPC CNI: ADD network → Pod IP 10.0.1.57 from the node ENI',set:{podA:['busy','sandbox ready · IP 10.0.1.57'],podB:['busy','sandbox ready · IP 10.0.2.84']}},{p:'e_crd_pod',m:'containerd: start the pause container that holds the Pod network namespace',set:PAUSE}],
+ lead:'A Pod starts as an empty sandbox: a network namespace held open by a tiny pause container. The app containers join it afterwards.',
+ b:['The kubelet calls containerd through the CRI (a gRPC API). containerd creates the sandbox and starts the pause container.',
+    'containerd calls the CNI plugin. On EKS, the Amazon VPC CNI gives the Pod a real VPC IP from the node\'s ENI secondary IPs and sets up the veth pair and routes.',
+    'All containers in the Pod share this one IP and can reach each other on <code>localhost</code>.',
+    'If the node runs out of ENI IPs you\'ll see <code>FailedCreatePodSandBox … failed to assign an IP address to container</code>.'],
+ term:'$ kubectl get pod frontend-6c8f9d7b5-x7k2p -n roboshop -o wide\nNAME                       READY   STATUS              IP          NODE\nfrontend-6c8f9d7b5-x7k2p   0/1     ContainerCreating   10.0.1.57   ip-10-0-1-23.ec2.internal\n\n# on the node itself (SSM / SSH)\n$ sudo crictl pods',
+ rows:[D0,R0,...pods('busy','ContainerCreating',IA,IB)]},
+{w:'node',wl:'Worker nodes',short:'Pull & start',
+ t:'The image is pulled and the containers start',on:['reg','crd'],
+ flows:[{p:'e_reg_crd',m:'registry → containerd: pull layers of frontend:v1 (skipped if cached and IfNotPresent)'},{p:'e_crd_pod',m:'containerd: create and start the frontend container inside the Pod',set:{...APP,...both('busy','Running · 0/1 not ready yet')}}],
+ lead:'containerd pulls the image if needed. Then the kubelet starts any init containers in order, followed by the app containers.',
+ b:['<code>imagePullPolicy: IfNotPresent</code> reuses a cached image. <code>Always</code> checks the registry every time.',
+    'Pulls from ECR use the node\'s IAM role. Private Docker Hub images need <code>imagePullSecrets</code>.',
+    'The kubelet passes the command, env vars, mounts and resource limits (cgroups) to the runtime.',
+    'Common failures here: <b>ErrImagePull / ImagePullBackOff</b> (wrong tag or no access) and <b>CrashLoopBackOff</b> (the process starts, then exits).'],
+ term:'Events:\n  Normal  Pulling  kubelet  Pulling image "111122223333.dkr.ecr.us-east-1.amazonaws.com/frontend:v1"\n  Normal  Pulled   kubelet  Successfully pulled image in 3.2s\n  Normal  Created  kubelet  Created container frontend\n  Normal  Started  kubelet  Started container frontend',
+ rows:[D0,R0,...pods('busy','Running 0/1',IA,IB)]},
+{w:'mix',wl:'Worker nodes → control plane',short:'Probes & status',
+ t:'Probes pass and status goes back to the API server',on:['k1','k2','api','etcd','cm'],
+ flows:[{p:'-e_api_k1',m:'kubelet on node-1 → kube-apiserver: PATCH pod status: Running, Ready=True',set:{podA:['ok','Running · 1/1 Ready']}},{p:'-e_api_k2',m:'kubelet on node-2 → kube-apiserver: PATCH pod status: Running, Ready=True',set:{podB:['ok','Running · 1/1 Ready']}},{p:'e_api_etcd',m:'kube-apiserver → etcd: store the new status'},{p:'e_api_cm',m:'watch event → ReplicaSet and Deployment controllers: 2 of 2 replicas ready'},{c:'c_deploy',m:'Deployment controller: mark frontend Available, rollout complete'}],
+ lead:'The kubelet keeps reporting what is really happening on its node. That reported status is how the rest of the cluster learns the Pod is up.',
+ b:['The kubelet runs the probes from your spec: <code>startupProbe</code> first, then <code>readinessProbe</code> and <code>livenessProbe</code> on a loop.',
+    'Readiness passes → condition <code>Ready=True</code> → READY 1/1. Failing readiness keeps the Pod Running but removes it from Service traffic.',
+    'Failing liveness → the kubelet restarts the container and RESTARTS goes up.',
+    'The ReplicaSet and Deployment controllers see 2 ready replicas and mark the Deployment <b>Available</b>.'],
+ term:'$ kubectl rollout status deploy/frontend -n roboshop\ndeployment "frontend" successfully rolled out\n\n$ kubectl get deploy frontend -n roboshop\nNAME       READY   UP-TO-DATE   AVAILABLE   AGE\nfrontend   2/2     2            2           18s',
+ rows:[D2,R2,...pods('ok','Running 1/1',IA,IB)]},
+{w:'mix',wl:'Control plane + nodes',short:'Service traffic',
+ t:'Service endpoints and kube-proxy route traffic',on:['api','cm','kp1','kp2'],
+ flows:[{p:'e_api_cm',m:'watch event → EndpointSlice controller: 2 ready Pods match selector app=frontend'},{c:'c_eps',m:'EndpointSlice controller: build the list 10.0.1.57, 10.0.2.84'},{p:'-e_api_cm',m:'EndpointSlice controller → kube-apiserver: update EndpointSlice for Service frontend'},{p:'e_api_kp1',m:'watch event → kube-proxy on every node: rewrite iptables rules for Service frontend',set:both('ok','Running · 1/1 · in Service')}],
+ lead:'This step only happens if you also applied a Service whose selector matches the Pod labels.',
+ b:['The EndpointSlice controller lists the IPs of Pods that are Ready and match the Service selector.',
+    'kube-proxy on every node watches EndpointSlices and programs iptables (or IPVS): ClusterIP:80 → 10.0.1.57:80 or 10.0.2.84:80.',
+    'CoreDNS answers <code>frontend.roboshop.svc.cluster.local</code> with the ClusterIP, so other services call it by name.',
+    'With an Ingress, the AWS Load Balancer Controller registers the Pod IPs as ALB targets (<code>target-type: ip</code>).'],
+ term:'$ kubectl get endpointslices -n roboshop -l kubernetes.io/service-name=frontend\nNAME             ADDRESSTYPE   PORTS   ENDPOINTS             AGE\nfrontend-8x2lq   IPv4          80      10.0.1.57,10.0.2.84   20s',
+ rows:[D2,R2,...pods('ok','Running 1/1',IA,IB),['service/frontend',['ok','endpoints: 2'],'—','ClusterIP 172.20.41.8']]},
+{w:'mix',wl:'The loop · all levels',short:'Self-healing',
+ t:'Self-healing: the loop never stops',on:['k2','api','cm','sched'],
+ flows:[{p:'-e_api_k2',m:'kubelet on node-2 → kube-apiserver: Pod m4qzt failed / was deleted',set:{podB:['bad','deleted']}},{p:'e_api_cm',m:'watch event → ReplicaSet controller: current 1, desired 2'},{c:'c_rs',m:'ReplicaSet controller: 1 Pod missing → create a replacement'},{p:'-e_api_cm',m:'ReplicaSet controller → kube-apiserver: POST pod r9wds'},{p:'e_api_sched',m:'watch event → kube-scheduler: new Pod without a node'},{p:'-e_api_sched',m:'kube-scheduler → kube-apiserver: bind r9wds → node-2'},{p:'e_api_k2',m:'watch event → kubelet on node-2: start r9wds (steps 9–11 repeat)',set:{podB:['ok','Running · 1/1 · replacement',null,'pod frontend-…-r9wds']}}],
+ lead:'Nothing in Kubernetes runs only once. Every controller keeps comparing desired state with actual state and fixing the difference.',
+ b:['Delete a Pod or let it crash: the ReplicaSet controller sees 1 of 2 and creates a replacement with a new name and a new IP.',
+    'If a whole node dies, the node controller marks it NotReady and, after about 5 minutes, its Pods are evicted and recreated on other nodes.',
+    'Pods are disposable. That\'s why traffic goes through a Service and never straight to a Pod IP.'],
+ term:'$ kubectl delete pod frontend-6c8f9d7b5-m4qzt -n roboshop\npod "frontend-6c8f9d7b5-m4qzt" deleted\n\n$ kubectl get pods -n roboshop -w\nfrontend-6c8f9d7b5-r9wds   0/1   Pending             0   0s\nfrontend-6c8f9d7b5-r9wds   0/1   ContainerCreating   0   0s\nfrontend-6c8f9d7b5-r9wds   1/1   Running             0   4s',
+ rows:[D2,R2,[A,['ok','Running 1/1'],N1,IA],[B,['bad','Deleted']],[C,['ok','Running 1/1'],N2,'10.0.2.97'],['service/frontend',['ok','endpoints: 2 (updated)'],'—','ClusterIP 172.20.41.8']]}
+ ]});
+})();
+</script>
+</body>
+</html>
