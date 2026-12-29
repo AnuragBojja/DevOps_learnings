@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>terraform apply, step by step</title>
+<meta name="claude:search" content="An animated twelve-step walkthrough of terraform apply creating a VPC, subnet, security group and EC2 instance on AWS: state lock, refresh, dependency graph, plan, parallel creation, saved state and drift. Step through a dark diagram that builds the resources one by one.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../assets/flow.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="topnav" aria-label="Topics">
+    <a class="home" href="../main.html">← All topics</a>
+    <a href="../linux/command-pipeline.html">Linux</a>
+    <a href="../docker/docker-run.html">Docker</a>
+    <a href="../kubernetes/kubectl-apply.html">Kubernetes</a>
+    <a href="../jenkins/pipeline-run.html">Jenkins</a>
+    <a href="../github-actions/workflow-run.html">GitHub Actions</a>
+    <a href="../terraform/terraform-apply.html" aria-current="page">Terraform</a>
+  </nav>
+
+<header>
+  <h1>What happens after <code>terraform apply</code></h1>
+  <p>Four resources described in <b>main.tf</b>: a VPC, a subnet, a security group and one EC2 instance. Nothing exists in AWS yet. Step through it and watch the plan turn into real infrastructure.</p>
+  <div class="legend">
+    <span class="c-client"><i></i><b>Your code</b> what you want</span>
+    <span class="c-sys"><i></i><b>State</b> what Terraform remembers</span>
+    <span class="c-cp"><i></i><b>Terraform</b> compares and plans</span>
+    <span class="c-node"><i></i><b>AWS</b> what really exists</span>
+    <span class="c-mix mv"><i></i><b>Request or data</b></span>
+  </div>
+</header>
+
+<div id="flow"><noscript>This walkthrough needs JavaScript to run.</noscript></div>
+
+<section class="ref">
+  <h3>Three pictures of the same thing</h3>
+  <div class="cards">
+    <div class="c-client"><h4>Code: what you want</h4><dl>
+      <dt>*.tf</dt><dd>Resources, variables and outputs. All .tf files in one directory are read as one.</dd>
+      <dt>terraform.tfvars</dt><dd>Values for the variables, usually one file per environment.</dd>
+      <dt>.terraform.lock.hcl</dt><dd>The exact provider versions. Commit this file.</dd>
+    </dl></div>
+    <div class="c-sys"><h4>State: what Terraform remembers</h4><dl>
+      <dt>terraform.tfstate</dt><dd>Connects <code>aws_instance.web</code> in the code with <code>i-0a1b2c3d</code> in AWS.</dd>
+      <dt>Remote backend</dt><dd>Keeps the state in S3, so a team and CI share the same one. Turn on bucket versioning.</dd>
+      <dt>Lock</dt><dd>Stops two applies from running at the same time.</dd>
+    </dl></div>
+    <div class="c-node"><h4>AWS: what really exists</h4><dl>
+      <dt>Provider</dt><dd>A plugin that turns resources into API calls. There is one for almost every cloud.</dd>
+      <dt>Drift</dt><dd>The difference that appears when someone changes AWS by hand.</dd>
+      <dt>Import</dt><dd>Brings something that already exists under Terraform's control.</dd>
+    </dl></div>
+  </div>
+  <div class="rules">
+    <p><b>You describe the result, not the steps</b>Terraform works out the order and the difference. Apply the same code twice and the second time it does nothing.</p>
+    <p><b>State is precious and secret</b>Losing it means Terraform forgets what it owns. It can also hold passwords in plain text, so never commit it to Git.</p>
+    <p><b>Debug by step</b>Error acquiring the state lock = step 2. Wants to destroy something you need = 6, so stop and read. AWS says no = 8–10. A change nobody wrote = 12.</p>
+  </div>
+</section>
+</div>
+
+<script src="../assets/flow.js"></script>
+<script>
+(function(){
+const R=(n,k,s,id)=>[n,[k,s],id];
+const vpc=['aws_vpc.main','ok','created','vpc-0f12ab34'], sub=['aws_subnet.public','ok','created','subnet-07cd56ef'], sg=['aws_security_group.web','ok','created','sg-0b98dc76'], ec2=['aws_instance.web','ok','created','i-0a1b2c3d'];
+const names=['aws_vpc.main','aws_subnet.public','aws_security_group.web','aws_instance.web'];
+const all=(k,s)=>names.map(n=>R(n,k,s,'—'));
+const G=(k,s)=>({g1:[k,s],g2:[k,s],g3:[k,s],g4:[k,s]});
+Flow({
+ key:'terraform', view:[1100,632], label:'Diagram of Terraform code, remote state, Terraform core and AWS resources',
+ stateTitle:'Resources, as Terraform sees them now', cols:['Resource','Status','ID in AWS'], empty:'The state is empty. Terraform manages nothing yet.',
+ zones:[
+  {c:'client',x:20,y:50,w:220,h:270,l:'YOUR CODE',s:'laptop or CI job'},
+  {c:'sys',x:20,y:350,w:220,h:260,l:'REMOTE STATE',s:'S3 bucket roboshop-tfstate'},
+  {c:'cp',x:280,y:50,w:400,h:560,l:'TERRAFORM',s:'one command, running where you typed it'},
+  {c:'node',x:720,y:50,w:360,h:560,l:'AWS',s:'us-east-1'}],
+ nodes:[
+  {id:'tf',c:'client',x:36,y:106,w:188,h:56,t:'main.tf',s:'4 resources'},
+  {id:'vars',c:'client',x:36,y:174,w:188,h:56,t:'terraform.tfvars',s:'instance_type = "t3.micro"'},
+  {id:'lockf',c:'client',x:36,y:242,w:188,h:56,t:'.terraform.lock.hcl',s:'provider versions'},
+  {id:'core',c:'cp',x:300,y:106,w:360,h:100,t:'terraform core',s:'reads, compares, decides',chips:[['c_cfg','Config'],['c_ref','Refresh'],['c_plan','Plan'],['c_app','Apply']]},
+  {id:'prov',c:'cp',x:300,y:470,w:360,h:76,t:'provider "aws"',s:['a separate plugin process, called over gRPC','turns resources into signed AWS API calls']},
+  {id:'api',c:'node',x:740,y:106,w:320,h:56,t:'AWS API',s:'ec2.us-east-1.amazonaws.com'}],
+ cards:[
+  {id:'state',x:36,y:410,w:188,h:82,t:'terraform.tfstate',st:'empty',lines:['']},
+  {id:'lock',x:36,y:516,w:188,h:72,t:'….tfstate.tflock',st:'not locked'},
+  {id:'g1',x:300,y:300,w:106,h:56,t:'vpc',st:''},
+  {id:'g2',x:427,y:258,w:106,h:56,t:'subnet',st:''},
+  {id:'g3',x:427,y:342,w:106,h:56,t:'sg',st:''},
+  {id:'g4',x:554,y:300,w:106,h:56,t:'instance',st:''},
+  {id:'vpc',under:1,x:740,y:196,w:320,h:396,t:'VPC 10.0.0.0/16',st:'does not exist'},
+  {id:'sgr',x:760,y:252,w:280,h:62,t:'security group web',st:'does not exist'},
+  {id:'subnet',under:1,x:760,y:336,w:280,h:238,t:'subnet 10.0.1.0/24',st:'does not exist'},
+  {id:'ec2',x:784,y:400,w:232,h:150,t:'EC2 instance web',st:'does not exist'}],
+ edges:{
+  cfg:['tf.r','core.l.3'], vr:['vars.r','core.l.5'], lk:['lockf.r','core.l.7'],
+  st:['state.r.3','core.l.85'], lock:['lock.r','core.l.95'],
+  cg:'M353 206 V300', e12:['g1.r.3','g2.l'], e13:['g1.r.7','g3.l'], e24:['g2.r','g4.l.3'], e34:['g3.r','g4.l.7'],
+  p1:'M353 356 V470', p2:'M412 470 C416 420 416 340 427 286', p3:'M480 398 V470', p4:'M607 356 V470', pc:'M640 470 V206',
+  call:['prov.r','api.l'], mv:'M900 162 V196', msg:'M1050 162 V240 Q1050 283 1040 283', msub:'M1050 162 V400 Q1050 420 1040 420', mec:'M1050 162 V460 Q1050 475 1016 475'},
+ notes:[[300,238,'Dependency graph']],
+ steps:[
+ {w:'client',wl:'Your code',short:'Read the code',t:'Terraform reads every .tf file in the directory',on:['tf','vars','lockf','core'],
+  flows:[{p:'cfg',m:'main.tf → core: 4 resource blocks'},{p:'vr',m:'terraform.tfvars → core: fill in the variables'},{p:'lk',m:'lock file → core: which provider version to use'},{c:'c_cfg',m:'core: configuration is valid'}],
+  lead:'The code says what should exist. It has no order and no if-this-then-create-that.',
+  b:['You ran <code>terraform init</code> once before this. It downloaded the AWS provider and connected the state backend.',
+     'File names don\'t matter. <code>main.tf</code>, <code>variables.tf</code> and <code>outputs.tf</code> are only a habit that helps readers.',
+     'Run <code>terraform fmt</code> and <code>terraform validate</code> in CI. They are quick and catch most typing errors.',
+     '<b>Backend initialization required</b> or <b>Inconsistent dependency lock file</b> means: run <code>terraform init</code> again.'],
+  term:'resource "aws_vpc" "main" {\n  cidr_block = "10.0.0.0/16"\n}\nresource "aws_subnet" "public" {\n  vpc_id     = aws_vpc.main.id        # a dependency\n  cidr_block = "10.0.1.0/24"\n}\nresource "aws_instance" "web" {\n  ami                    = data.aws_ami.al2023.id\n  instance_type          = var.instance_type\n  subnet_id              = aws_subnet.public.id\n  vpc_security_group_ids = [aws_security_group.web.id]\n}',
+  rows:[]},
+ {w:'sys',wl:'Remote state',short:'Lock',t:'The state is locked, so nobody else can apply',on:['core'],
+  flows:[{p:'-lock',m:'core → S3: create terraform.tfstate.tflock, but only if it is not there yet',set:{lock:['wait','locked by you']}},{p:'lock',m:'S3 → core: created. You hold the lock'}],
+  lead:'Two applies at the same time could create everything twice or damage the state. The lock allows only one.',
+  b:['The S3 backend can lock with a small file next to the state: <code>use_lockfile = true</code>. It is off by default, so turn it on.',
+     'Older tutorials add a <b>DynamoDB table</b> for this. That way is deprecated and will be removed.',
+     '<b>Error acquiring the state lock</b> shows who holds it. Usually it\'s a colleague or a CI job, so wait.',
+     'Use <code>terraform force-unlock</code> only if you are sure that the other run is dead.'],
+  term:'terraform {\n  backend "s3" {\n    bucket       = "roboshop-tfstate"\n    key          = "dev/terraform.tfstate"\n    region       = "us-east-1"\n    use_lockfile = true\n    encrypt      = true\n  }\n}',
+  rows:[]},
+ {w:'sys',wl:'Remote state → Terraform',short:'Read state',t:'Terraform loads what it created last time',on:['core'],
+  flows:[{p:'st',m:'S3 → core: terraform.tfstate, no resources in it',set:{state:['idle','serial 0',['resources: 0']]}}],
+  lead:'The state is Terraform\'s memory. It connects the names in your code with the real IDs in AWS.',
+  b:['Without the state, Terraform could not know that <code>aws_instance.web</code> is the machine <code>i-0a1b2c3d</code> and would build a second one.',
+     'This is the first run, so the state is empty.',
+     'Never edit the file by hand. Use <code>terraform state mv</code> and <code>state rm</code>, or better, <code>moved</code> and <code>removed</code> blocks in the code.',
+     'Keep a separate state for each environment. A mistake in dev then can\'t reach production.'],
+  term:'$ terraform state list\n                      # nothing yet\n\n# later it will show\naws_instance.web\naws_security_group.web\naws_subnet.public\naws_vpc.main',
+  rows:[]},
+ {w:'mix',wl:'Terraform ↔ AWS',short:'Refresh',t:'It asks AWS what is really there',on:['core','prov','api'],
+  flows:[{c:'c_ref',m:'core: refresh everything in the state, and read the data sources'},{p:'-pc',m:'core → provider: read data.aws_ami.al2023'},{p:'call',m:'provider → AWS: DescribeImages, signed with your credentials'},{p:'-call',m:'AWS → provider: ami-0abc1234, the newest Amazon Linux 2023'}],
+  lead:'The state could be out of date, so Terraform checks each known resource before it plans anything.',
+  b:['With an empty state there is nothing to refresh. Only the <b>data source</b> is read, to find the newest AMI.',
+     'On later runs, this is where changes made by hand in the console are discovered (step 12).',
+     'Credentials come from the environment, your AWS profile, or the role of the machine. In CI use OIDC. Never write keys in a .tf file.',
+     '<b>No valid credential sources found</b> and <b>ExpiredToken</b> belong to this step.'],
+  term:'data "aws_ami" "al2023" {\n  most_recent = true\n  owners      = ["amazon"]\n  filter {\n    name   = "name"\n    values = ["al2023-ami-2023.*-x86_64"]\n  }\n}\n\ndata.aws_ami.al2023: Reading...\ndata.aws_ami.al2023: Read complete after 1s [id=ami-0abc1234]',
+  rows:[]},
+ {w:'cp',wl:'Terraform core',short:'Build the graph',t:'References in the code become a dependency graph',on:['core'],
+  flows:[{p:'cg',m:'core: the VPC needs nothing, so it is first',set:{g1:['idle','no needs']}},{p:['e12','e13'],m:'subnet and security group use aws_vpc.main.id → after the VPC',set:{g2:['idle','needs vpc'],g3:['idle','needs vpc']}},{p:['e24','e34'],m:'the instance uses both of them → last',set:{g4:['idle','needs both']}}],
+  lead:'You never write the order. When one resource uses another one\'s attribute, Terraform knows which comes first.',
+  b:['Things that don\'t depend on each other are created <b>at the same time</b>, up to 10 by default (<code>-parallelism=10</code>).',
+     'When you destroy, the same graph is followed backwards.',
+     'Use <code>depends_on</code> only when a real dependency isn\'t visible in the code, for example an IAM policy that must exist before the app starts.',
+     '<b>Error: Cycle</b> means that A needs B and B needs A. With security groups, separate rule resources usually solve it.'],
+  term:'$ terraform graph | dot -Tsvg > graph.svg\n\naws_vpc.main\n├── aws_subnet.public ──────┐\n└── aws_security_group.web ─┴── aws_instance.web',
+  rows:[]},
+ {w:'cp',wl:'Terraform core',short:'Plan',t:'Want, minus have, is the plan',on:['core'],
+  flows:[{c:'c_plan',m:'core: code has 4 resources, AWS has 0 → create 4',set:G('wait','+ create')}],
+  lead:'The plan is the most important screen in Terraform. It shows what will happen before anything does.',
+  b:['<code>+</code> create, <code>~</code> change in place, <code>-</code> destroy, and <code>-/+</code> <b>destroy and create again</b>.',
+     'Look for <b>forces replacement</b>. Changing the AMI of an instance or the name of a database can delete it with all its data.',
+     '<code>(known after apply)</code> is a value that AWS only gives out later, such as an ID.',
+     'In a team, post the plan on the pull request, and apply exactly that saved plan: <code>plan -out=tfplan</code>, then <code>apply tfplan</code>.',
+     'Protect databases with <code>lifecycle { prevent_destroy = true }</code>.'],
+  term:'  # aws_instance.web will be created\n  + resource "aws_instance" "web" {\n      + ami           = "ami-0abc1234"\n      + id            = (known after apply)\n      + instance_type = "t3.micro"\n      + subnet_id     = (known after apply)\n    }\n  ...\nPlan: 4 to add, 0 to change, 0 to destroy.',
+  rows:all('wait','+ create')},
+ {w:'client',wl:'You',short:'Approve',t:'Terraform waits for you to type yes',on:['core'],
+  flows:[{m:'Do you want to perform these actions? Enter a value: yes',wait:1500},{c:'c_app',m:'core: start walking the graph'}],
+  lead:'Up to now nothing has changed in AWS. This is the last moment to stop for free.',
+  b:['Only the word <code>yes</code> counts. Anything else cancels.',
+     '<code>-auto-approve</code> skips the question. In CI that is fine only if a person has already approved the plan.',
+     'Read the last line first: <b>4 to add, 0 to change, 0 to destroy</b>. If the destroy number surprises you, stop.'],
+  term:'Do you want to perform these actions?\n  Terraform will perform the actions described above.\n  Only \'yes\' will be accepted to approve.\n\n  Enter a value: yes',
+  rows:all('wait','approved')},
+ {w:'node',wl:'Terraform → AWS',short:'Create the VPC',t:'The VPC comes first, because everything needs its ID',on:['prov','api'],
+  flows:[{p:'p1',m:'core → provider: create aws_vpc.main',set:{g1:['busy','creating']}},{p:'call',m:'provider → AWS: CreateVpc 10.0.0.0/16'},{p:'mv',m:'AWS: VPC is available',set:{vpc:['ok','vpc-0f12ab34']}},{p:'-call',m:'AWS → provider: id = vpc-0f12ab34',set:{g1:['ok','✓ created']}},{p:'-st',m:'core: record the VPC in the state',set:{state:['ok','serial 1',['resources: 1']]}}],
+  lead:'Now the real API calls begin. The provider sends the request, waits until the resource is ready and returns its ID.',
+  b:['Each finished resource is recorded in the state <b>as the run goes on</b>, not only at the end.',
+     'So if a later resource fails, the VPC isn\'t forgotten. Fix the problem and apply again: Terraform continues from there.',
+     'There is <b>no automatic rollback</b>. What was created before an error stays.'],
+  term:'aws_vpc.main: Creating...\naws_vpc.main: Creation complete after 2s [id=vpc-0f12ab34]',
+  rows:[R(...vpc),R(names[1],'wait','next','—'),R(names[2],'wait','next','—'),R(names[3],'idle','waiting','—')]},
+ {w:'node',wl:'Terraform → AWS',short:'Two in parallel',t:'Subnet and security group are created together',on:['prov','api'],
+  flows:[{p:['e12','e13'],m:'vpc-0f12ab34 is passed on to both',set:{g2:['busy','creating'],g3:['busy','creating']}},{p:['-p2','p3'],m:'core → provider: two creates at the same time'},{p:'call',m:'provider → AWS: CreateSubnet and CreateSecurityGroup'},{p:['msg','msub'],m:'AWS: both exist now, inside the VPC',set:{sgr:['ok','sg-0b98dc76 · allows port 80'],subnet:['ok','subnet-07cd56ef']}},{p:'-call',m:'AWS → provider: two new IDs',set:{g2:['ok','✓ created'],g3:['ok','✓ created'],state:['ok','serial 2',['resources: 3']]}}],
+  lead:'They both need the VPC but not each other, so there is no reason to wait.',
+  b:['This is what the graph is for. A large setup with hundreds of resources takes minutes, not hours.',
+     'Allow only what is needed. Port 22 open to <code>0.0.0.0/0</code> is found by scanners within minutes. Use SSM Session Manager instead.',
+     '<b>UnauthorizedOperation</b> or <b>AccessDenied</b> here means that your IAM role lacks a permission. The message names the action.'],
+  term:'aws_subnet.public: Creating...\naws_security_group.web: Creating...\naws_subnet.public: Creation complete after 1s [id=subnet-07cd56ef]\naws_security_group.web: Creation complete after 3s [id=sg-0b98dc76]',
+  rows:[R(...vpc),R(...sub),R(...sg),R(names[3],'wait','next','—')]},
+ {w:'node',wl:'Terraform → AWS',short:'Launch the server',t:'The instance starts and Terraform waits for it',on:['prov','api'],
+  flows:[{p:['e24','e34'],m:'subnet ID and security group ID → instance',set:{g4:['busy','creating']}},{p:'p4',m:'core → provider: create aws_instance.web'},{p:'call',m:'provider → AWS: RunInstances t3.micro, ami-0abc1234'},{p:'mec',m:'AWS: instance is pending',set:{ec2:['busy','i-0a1b2c3d · pending',['type  t3.micro','ip    10.0.1.25','sg    sg-0b98dc76']]}},{p:'call',m:'provider → AWS: DescribeInstances, is it running yet?',set:{ec2:['ok','i-0a1b2c3d · running'],g4:['ok','✓ created']}}],
+  lead:'Many AWS calls return before the work is done. The provider keeps asking until the resource is really ready.',
+  b:['"Running" means that the virtual machine is on. It does not mean that your app has started. <code>user_data</code> scripts may still be working.',
+     'Terraform builds the machine. To configure what is <b>inside</b> it, use a baked AMI, <code>user_data</code> or Ansible.',
+     'Typical errors: <b>VcpuLimitExceeded</b> (account quota) and <b>InvalidAMIID.NotFound</b> (AMI IDs differ in each region).'],
+  term:'aws_instance.web: Creating...\naws_instance.web: Still creating... [10s elapsed]\naws_instance.web: Creation complete after 13s [id=i-0a1b2c3d]',
+  rows:[R(...vpc),R(...sub),R(...sg),R(...ec2)]},
+ {w:'sys',wl:'Terraform → remote state',short:'Save + unlock',t:'The final state is saved and the lock is released',on:['core'],
+  flows:[{p:'-st',m:'core → S3: write terraform.tfstate with all 4 resources',set:{state:['ok','serial 3',['resources: 4']]}},{p:'-lock',m:'core → S3: delete the .tflock file',set:{lock:['idle','not locked']}}],
+  lead:'Now code, state and AWS all say the same thing. That is the goal of every apply.',
+  b:['Run <code>terraform plan</code> again and it says <b>No changes</b>. This property is called idempotence.',
+     'Turn on <b>versioning</b> for the state bucket. If something goes wrong, you can bring back yesterday\'s file.',
+     'The state holds every attribute, and that can include passwords. Encrypt the bucket and limit who can read it.',
+     '<code>output</code> values give an IP or a URL to people, scripts or other Terraform projects.'],
+  term:'Apply complete! Resources: 4 added, 0 changed, 0 destroyed.\n\nOutputs:\nweb_ip = "10.0.1.25"\n\n$ terraform plan\nNo changes. Your infrastructure matches the configuration.',
+  rows:[R(...vpc),R(...sub),R(...sg),R(...ec2)]},
+ {w:'mix',wl:'The next run',short:'Drift',t:'Someone changes AWS by hand, and the next plan finds it',on:['core','prov','api'],
+  flows:[{m:'a colleague opens port 22 in the AWS console',wait:1300,set:{sgr:['bad','sg-0b98dc76 · port 22 open too']}},{c:'c_ref',m:'next plan: core refreshes all 4 resources'},{p:['-pc','call'],m:'provider → AWS: DescribeSecurityGroups'},{p:'-call',m:'AWS → provider: port 22 is open. The code doesn\'t have that'},{c:'c_plan',m:'core: 1 to change → remove the extra rule',set:{g3:['wait','~ change']}},{p:'call',m:'apply: RevokeSecurityGroupIngress port 22',set:{sgr:['ok','sg-0b98dc76 · allows port 80'],g3:['ok','✓ updated']}}],
+  lead:'Terraform doesn\'t watch AWS all the time. It notices drift only when somebody runs it.',
+  b:['For every drift you choose: apply, to go back to the code, or change the code, to keep what was done by hand.',
+     'Run a plan every night in CI. <code>terraform plan -detailed-exitcode</code> returns 2 when there are changes.',
+     'To adopt something that was made by hand, use an <code>import</code> block.',
+     'Best of all, give people read-only access in the console, so that changes go through code review.'],
+  term:'  # aws_security_group.web will be updated in-place\n  ~ resource "aws_security_group" "web" {\n      ~ ingress = [\n          - { cidr_blocks = ["0.0.0.0/0"], from_port = 22, ... },\n            # (1 unchanged element hidden)\n        ]\n    }\nPlan: 0 to add, 1 to change, 0 to destroy.',
+  rows:[R(...vpc),R(...sub),R(names[2],'wait','~ change','sg-0b98dc76'),R(...ec2)]}
+ ]});
+})();
+</script>
+</body>
+</html>

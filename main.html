@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DevOps learnings</title>
+<meta name="claude:search" content="A DevOps learning site with one section each for Linux, Docker, Kubernetes, Jenkins, GitHub Actions and Terraform. Each section has a small animated diagram and opens a full step-by-step walkthrough of one important flow. Dark ops-console look.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/flow.css">
+<style>
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+.in{max-width:1240px;margin:0 auto;padding-inline:20px}
+.bar-nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar-nav .topnav{flex-wrap:nowrap;overflow-x:auto;padding-block:6px;scrollbar-width:none}
+.bar-nav a{flex:none}
+.bar-nav a:first-child{margin-left:-11px}
+.hero{padding-block:44px 40px}
+.hero h1{font-size:clamp(34px,5vw,52px);line-height:1.05}
+.hero p.intro{font-size:17px;max-width:62ch;margin:12px 0 26px}
+.map{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.map.phone{display:none}
+.mini svg{display:block;width:100%;height:auto}
+.mini-cap{margin:10px 0 0;font:13px/1.45 var(--f-mono);color:var(--packet);min-height:2.9em}
+section.topic{color:var(--fg);border-top:1px solid var(--line);padding-block:52px}
+section.topic:nth-of-type(odd){background:#0e131e}
+.topic .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:28px 56px;align-items:center}
+.topic h2{font:700 34px/1.1 var(--f-display);margin:0 0 10px;color:var(--zc)}
+.topic .what{margin:0 0 22px;color:var(--soft);font-size:16px;max-width:60ch}
+.topic h3{font:700 21px/1.25 var(--f-display);margin:0 0 8px;text-wrap:balance}
+.topic ul{margin:0 0 22px;padding-left:18px;color:var(--soft);display:grid;gap:6px;max-width:60ch}
+.topic li::marker{color:var(--faint)}
+.go{display:inline-flex;align-items:center;min-height:46px;padding:10px 18px;border-radius:9px;background:var(--packet);color:#1a0d06;font-weight:600;text-decoration:none}
+.go:hover{background:#ff8d60}
+.act{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.act span{color:var(--muted);font-size:14px}
+.topic .mini{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+footer{border-top:1px solid var(--line);padding-block:28px 48px;color:var(--muted)}
+footer p{margin:0;max-width:76ch}
+@media(max-width:860px){.topic .in{grid-template-columns:minmax(0,1fr)}section.topic{padding-block:40px}}
+@media(max-width:700px){.map.wide{display:none}.map.phone{display:block}.in{padding-inline:16px}.hero{padding-block:30px}.map,.topic .mini{padding:12px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="bar-nav"><nav class="topnav in" aria-label="Topics">
+  <a href="#linux">Linux</a><a href="#docker">Docker</a><a href="#kubernetes">Kubernetes</a><a href="#jenkins">Jenkins</a><a href="#github-actions">GitHub Actions</a><a href="#terraform">Terraform</a>
+</nav></div>
+
+<header class="hero in">
+  <h1>DevOps learnings</h1>
+  <p class="intro">Six tools that take code from a laptop to a running service. For each one, a single important flow, animated step by step, with the commands to try it yourself.</p>
+  <div class="map wide mini" id="map-wide"></div>
+  <div class="map phone mini" id="map-phone"></div>
+</header>
+
+<main>
+<section class="topic c-cp" id="linux"><div class="in">
+  <div>
+    <h2>Linux</h2>
+    <p class="what">The operating system under almost every server, container and CI job.</p>
+    <h3>What happens after <code>grep ERROR app.log | wc -l</code></h3>
+    <ul><li>How the shell starts a program with fork and exec</li><li>What a pipe and the numbers 0, 1 and 2 really are</li><li>Why a failing pipeline can still report success</li></ul>
+    <div class="act"><a class="go" href="linux/command-pipeline.html">Open the Linux walkthrough</a><span>10 steps</span></div>
+  </div>
+  <div class="mini" id="m-linux"></div>
+</div></section>
+
+<section class="topic c-sys" id="docker"><div class="in">
+  <div>
+    <h2>Docker</h2>
+    <p class="what">Packs an app with everything it needs into an image, and runs it as an isolated process.</p>
+    <h3>What happens after <code>docker run -p 8080:80 nginx</code></h3>
+    <ul><li>How dockerd, containerd and runc share the work</li><li>What a container is, as the Linux kernel sees it</li><li>How a request to port 8080 reaches nginx</li></ul>
+    <div class="act"><a class="go" href="docker/docker-run.html">Open the Docker walkthrough</a><span>12 steps</span></div>
+  </div>
+  <div class="mini" id="m-docker"></div>
+</div></section>
+
+<section class="topic c-node" id="kubernetes"><div class="in">
+  <div>
+    <h2>Kubernetes</h2>
+    <p class="what">Keeps the right number of containers running across many machines, and replaces the ones that fail.</p>
+    <h3>What happens after <code>kubectl apply -f frontend.yaml</code></h3>
+    <ul><li>What the API server, scheduler, controllers and kubelet each do</li><li>Why a Pod is Pending, ContainerCreating or not Ready</li><li>How the cluster heals itself</li></ul>
+    <div class="act"><a class="go" href="kubernetes/kubectl-apply.html">Open the Kubernetes walkthrough</a><span>13 steps</span></div>
+  </div>
+  <div class="mini" id="m-kubernetes"></div>
+</div></section>
+
+<section class="topic c-cp" id="jenkins"><div class="in">
+  <div>
+    <h2>Jenkins</h2>
+    <p class="what">An automation server you run yourself, which builds, tests and deploys with pipelines written as code.</p>
+    <h3>What happens after <code>git push</code> with a <code>Jenkinsfile</code></h3>
+    <ul><li>What runs on the controller and what runs on the agent</li><li>Why a build waits in the queue</li><li>How secrets, stages and post actions work together</li></ul>
+    <div class="act"><a class="go" href="jenkins/pipeline-run.html">Open the Jenkins walkthrough</a><span>12 steps</span></div>
+  </div>
+  <div class="mini" id="m-jenkins"></div>
+</div></section>
+
+<section class="topic c-client" id="github-actions"><div class="in">
+  <div>
+    <h2>GitHub Actions</h2>
+    <p class="what">CI/CD built into GitHub. A YAML file in the repository, and no server to look after.</p>
+    <h3>What happens after <code>git push</code> with a <code>deploy.yml</code></h3>
+    <ul><li>How events, jobs, steps and runners fit together</li><li>When to use a cache and when an artifact</li><li>How to deploy to AWS without storing any keys</li></ul>
+    <div class="act"><a class="go" href="github-actions/workflow-run.html">Open the GitHub Actions walkthrough</a><span>11 steps</span></div>
+  </div>
+  <div class="mini" id="m-gha"></div>
+</div></section>
+
+<section class="topic c-sys" id="terraform"><div class="in">
+  <div>
+    <h2>Terraform</h2>
+    <p class="what">Describes servers, networks and clusters as code, and makes the cloud match the description.</p>
+    <h3>What happens after <code>terraform apply</code></h3>
+    <ul><li>How code, state and the real cloud are compared</li><li>How Terraform finds the right order by itself</li><li>What to check in a plan before you type yes</li></ul>
+    <div class="act"><a class="go" href="terraform/terraform-apply.html">Open the Terraform walkthrough</a><span>12 steps</span></div>
+  </div>
+  <div class="mini" id="m-terraform"></div>
+</div></section>
+</main>
+
+<footer><div class="in"><p>Names, IDs and timings in the examples are samples. Commands and behaviour were checked in December 2026.</p></div></footer>
+
+<script src="assets/flow.js"></script>
+<script>
+(function(){
+const mini=(id,c)=>Flow.mini(document.getElementById(id),c);
+const n=(id,c,x,y,w,t,s,h=62)=>({id,c,x,y,w,h,t,s});
+
+/* the whole journey, twice: a wide map and a tall one for phones */
+const journey=[
+ {on:'push',p:['a','b'],m:'You push a commit. A pipeline starts in GitHub Actions or Jenkins'},
+ {on:['gha','jen','doc'],p:['c','d'],m:'Tests pass, so the pipeline builds a Docker image'},
+ {on:['doc','k8s'],p:'e',m:'Kubernetes pulls the image and runs copies of it'},
+ {on:['k8s','lin'],p:'f',m:'Each copy is an ordinary process on a Linux server'},
+ {on:['tf','k8s','lin'],p:['g','h'],m:'Terraform created the servers, the network and the cluster before all this'}];
+const label='Code goes from git push through GitHub Actions or Jenkins to a Docker image, to Kubernetes, on Linux servers created by Terraform';
+const still='From git push, through a pipeline and a Docker image, to Kubernetes on Linux servers that Terraform created';
+mini('map-wide',{view:[1100,290],label,still,seq:journey,
+ nodes:[n('push','client',10,86,140,'git push','you'),n('gha','client',220,24,180,'GitHub Actions','build, test, deploy'),n('jen','cp',220,148,180,'Jenkins','build, test, deploy'),
+  n('doc','sys',480,86,160,'Docker','the image'),n('k8s','node',720,86,160,'Kubernetes','runs the containers'),n('lin','cp',930,86,160,'Linux','runs the processes'),
+  n('tf','sys',720,216,370,'Terraform','builds the servers, network and cluster')],
+ edges:{a:['push.r','gha.l'],b:['push.r','jen.l'],c:['gha.r','doc.l'],d:['jen.r','doc.l'],e:['doc.r','k8s.l'],f:['k8s.r','lin.l'],g:'M800 216 V148',h:'M1010 216 V148'}});
+mini('map-phone',{view:[340,470],label,still,seq:journey,
+ nodes:[n('push','client',95,8,150,'git push','you'),n('gha','client',6,108,156,'GitHub Actions','build, test, deploy'),n('jen','cp',178,108,156,'Jenkins','build, test, deploy'),
+  n('doc','sys',95,208,150,'Docker','the image'),n('k8s','node',6,308,156,'Kubernetes','runs the containers'),n('lin','cp',178,308,156,'Linux','runs the processes'),
+  n('tf','sys',6,402,328,'Terraform','builds the servers, network and cluster')],
+ edges:{a:['push.b','gha.t'],b:['push.b','jen.t'],c:['gha.b','doc.t'],d:['jen.b','doc.t'],e:['doc.b','k8s.t'],f:['k8s.r','lin.l'],g:'M84 402 V370',h:'M256 402 V370'}});
+
+mini('m-linux',{view:[460,250],label:'grep writes to a pipe, wc reads from it and prints 3',
+ still:'grep and wc run at the same time, joined by a pipe in the kernel',
+ nodes:[n('bash','cp',160,10,140,'bash','starts both')],
+ cards:[{id:'g',x:10,y:110,w:140,h:52,t:'grep ERROR',st:''},{id:'p',x:180,y:186,w:100,h:52,t:'pipe',st:''},{id:'w',x:310,y:110,w:140,h:52,t:'wc -l',st:''}],
+ edges:{a:['bash.l','g.t'],b:['bash.r','w.t'],c:['g.b','p.l'],d:['p.r','w.b']},
+ seq:[{on:'bash',p:['a','b'],m:'bash forks twice and starts both programs',set:{g:['busy','reading app.log'],w:['wait','waiting'],p:['wait','empty']}},
+  {p:'c',m:'grep writes the matching lines into the pipe',set:{p:['busy','24 bytes']}},
+  {p:'d',m:'wc wakes up and counts them',set:{p:['wait','empty'],w:['busy','3 so far'],g:['idle','exited 0']}},
+  {on:'bash',p:'-b',m:'End of file: wc prints 3 and exits',set:{w:['ok','prints 3'],p:['idle','closed']}}]});
+
+mini('m-docker',{view:[460,250],label:'dockerd asks containerd, which uses runc to start a container on the kernel',
+ still:'dockerd, containerd and runc each do one part, and the kernel isolates the process',
+ nodes:[n('d','cp',10,10,130,'dockerd','API, networks'),n('c','cp',165,10,130,'containerd','images, life cycle'),n('r','cp',320,10,130,'runc','starts it, exits'),n('k','sys',10,176,190,'Linux kernel','namespaces, cgroups')],
+ cards:[{id:'w',x:260,y:128,w:190,h:110,t:'container web',st:'',lines:['']}],
+ edges:{a:['d.r','c.l'],b:['c.r','r.l'],e:['r.b.2','k.t.8'],f:['r.b','w.t.7'],g:['k.r.7','w.l.7']},
+ seq:[{on:['d','c'],p:'a',m:'docker run: dockerd passes the job to containerd',set:{w:['wait','created']}},
+  {on:['c','r'],p:'b',m:'containerd prepares the files and calls runc'},
+  {on:['r','k'],p:'e',m:'runc asks the kernel for isolation and limits',set:{w:['busy','isolated',['eth0 172.17.0.2']]}},
+  {on:'r',p:'f',m:'nginx starts as PID 1. It is a normal process',set:{w:['ok','running',['eth0 172.17.0.2','PID 1 nginx']]}}]});
+
+mini('m-kubernetes',{view:[460,250],label:'The API server connects controllers, scheduler and kubelets that run Pods',
+ still:'Controllers, scheduler and kubelets all work through the API server',
+ nodes:[n('api','cp',10,94,130,'API server','the only way in'),n('cm','cp',180,10,130,'controllers','desired = actual?'),n('s','cp',180,94,130,'scheduler','picks a node'),n('k','node',180,178,130,'kubelet','starts containers')],
+ cards:[{id:'a',x:345,y:60,w:105,h:56,t:'Pod 1',st:''},{id:'b',x:345,y:136,w:105,h:56,t:'Pod 2',st:''}],
+ edges:{c:['api.t','cm.l'],s:['api.r','s.l'],k:['api.b','k.l'],a:['k.r.3','a.l.8'],b:['k.r.7','b.l']},
+ seq:[{on:['api','cm'],p:'c',m:'A Deployment asks for 2 Pods and has 0'},
+  {on:['api','cm'],p:'-c',m:'The controllers create two Pod records',set:{a:['wait','Pending'],b:['wait','Pending']}},
+  {on:['api','s'],p:'s',m:'The scheduler picks a node for each'},
+  {on:['api','k'],p:'k',m:'The kubelet on that node is told',set:{a:['busy','Creating'],b:['busy','Creating']}},
+  {on:'k',p:['a','b'],m:'Containers start and the Pods become Ready',set:{a:['ok','Running'],b:['ok','Running']}}]});
+
+const stage=(id,y,t)=>({id,row:1,x:270,y,w:180,h:36,t,st:''});
+mini('m-jenkins',{view:[460,250],label:'A push reaches the Jenkins controller, which sends stages to an agent',
+ still:'The controller plans, and the agent runs the stages one after the other',
+ nodes:[n('g','client',10,10,150,'GitHub','sends a webhook'),n('c','cp',10,94,150,'Controller','reads the Jenkinsfile'),n('a','node',10,178,150,'Agent','has the tools')],
+ cards:[stage('t',26,'test'),stage('i',106,'image'),stage('d',186,'deploy')],
+ edges:{h:['g.b','c.t'],q:['c.b','a.t'],t:['a.r.2','t.l'],i:['a.r.5','i.l'],d:['a.r.8','d.l']},
+ seq:[{on:['g','c'],p:'h',m:'A push calls the Jenkins webhook'},{on:['c','a'],p:'q',m:'The controller finds an agent with the right label'},
+  {on:'a',p:'t',m:'npm test: exit code 0, so go on',set:{t:['ok','✓ 41 s']}},{on:'a',p:'i',m:'docker build and push',set:{i:['ok','✓ 58 s']}},{on:'a',p:'d',m:'helm upgrade, then wait for the rollout',set:{d:['ok','✓ 35 s']}}]});
+
+const job=(id,x,y,t)=>({id,x,y,w:104,h:56,t,st:''});
+mini('m-gha',{view:[460,250],label:'lint and test run in parallel, then build, then deploy to AWS with OIDC',
+ still:'lint and test in parallel, then build, then deploy with a short-lived AWS login',
+ nodes:[n('e','client',10,10,150,'Event: push','starts deploy.yml'),n('o','sys',200,178,250,'AWS','trusts a signed token, no stored keys')],
+ cards:[job('l',10,102,'lint'),job('t',10,182,'test'),job('b',178,96,'build'),job('d',346,96,'deploy')],
+ edges:{a:'M40 72 V102',b:'M160 41 C190 41 172 210 114 210',c:['l.r','b.l.3'],f:['t.r','b.l.8'],g:['b.r','d.l'],h:['d.b','o.t.8']},
+ seq:[{on:'e',p:['a','b'],m:'Two jobs start at once, each on its own new VM',set:{l:['busy','running'],t:['busy','running']}},
+  {p:['c','f'],m:'Both passed, so build can start',set:{l:['ok','✓ 18 s'],t:['ok','✓ 44 s'],b:['busy','running']}},
+  {p:'g',m:'The build is passed on as an artifact',set:{b:['ok','✓ 31 s'],d:['busy','running']}},
+  {on:'o',p:'h',m:'deploy swaps an identity token for temporary AWS access',set:{d:['ok','✓ 22 s']}}]});
+
+mini('m-terraform',{view:[460,250],label:'Terraform compares code and state, then creates a VPC with resources inside',
+ still:'Terraform compares code, state and cloud, then creates what is missing in the right order',
+ nodes:[n('c','client',10,10,130,'main.tf','what you want'),n('t','cp',10,94,130,'terraform','plans the difference'),n('s','sys',10,178,130,'state','what it remembers')],
+ cards:[{id:'v',under:1,x:200,y:10,w:250,h:230,t:'VPC',st:''},{id:'n',x:216,y:66,w:104,h:56,t:'subnet',st:''},{id:'g',x:332,y:66,w:104,h:56,t:'firewall',st:''},{id:'i',x:252,y:160,w:146,h:60,t:'server',st:''}],
+ edges:{a:['c.b','t.t'],b:['s.t','t.b'],v:['t.r.3','v.l.3'],n:'M140 125 C175 125 170 150 268 150 V122',g:'M140 125 C175 125 170 150 384 150 V122',i:['t.r.8','i.l'],w:['t.b','s.t']},
+ seq:[{on:['c','t','s'],p:['a','b'],m:'Compare the code with the state: 4 to add'},
+  {on:'t',p:'v',m:'The VPC comes first',set:{v:['ok','created']}},{on:'t',p:['n','g'],m:'Subnet and firewall at the same time',set:{n:['ok','created'],g:['ok','created']}},
+  {on:'t',p:'i',m:'The server needs both, so it is last',set:{i:['ok','running']}},{on:['t','s'],p:'w',m:'Remember it all in the state'}]});
+})();
+</script>
+</body>
+</html>

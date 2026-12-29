@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>docker run, step by step</title>
+<meta name="claude:search" content="An animated twelve-step walkthrough of docker run: the CLI, dockerd, containerd, runc, image pull, overlay filesystem, namespaces, cgroups, port publishing and docker stop. Step through a dark diagram of the engine, the kernel and the container.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../assets/flow.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="topnav" aria-label="Topics">
+    <a class="home" href="../main.html">← All topics</a>
+    <a href="../linux/command-pipeline.html">Linux</a>
+    <a href="../docker/docker-run.html" aria-current="page">Docker</a>
+    <a href="../kubernetes/kubectl-apply.html">Kubernetes</a>
+    <a href="../jenkins/pipeline-run.html">Jenkins</a>
+    <a href="../github-actions/workflow-run.html">GitHub Actions</a>
+    <a href="../terraform/terraform-apply.html">Terraform</a>
+  </nav>
+
+<header>
+  <h1>What happens after <code>docker run -d -p 8080:80 --name web nginx</code></h1>
+  <p>A container named <b>web</b> on a Linux host that has never seen the nginx image. Step through it and watch the request pass from the CLI to the kernel, which is where a container really comes from.</p>
+  <div class="legend">
+    <span class="c-client"><i></i><b>Your terminal and the registry</b></span>
+    <span class="c-cp"><i></i><b>Docker Engine</b> daemons on the host</span>
+    <span class="c-sys"><i></i><b>Linux kernel</b> isolation and networking</span>
+    <span class="c-node"><i></i><b>The container</b></span>
+    <span class="c-mix mv"><i></i><b>Request or data</b></span>
+  </div>
+</header>
+
+<div id="flow"><noscript>This walkthrough needs JavaScript to run.</noscript></div>
+
+<section class="ref">
+  <h3>Who does what</h3>
+  <div class="cards">
+    <div class="c-cp"><h4>Docker Engine</h4><dl>
+      <dt>docker (CLI)</dt><dd>Turns flags into API calls. It does no container work itself.</dd>
+      <dt>dockerd</dt><dd>The API, networks, volumes, port publishing and container configuration.</dd>
+      <dt>containerd</dt><dd>Images, snapshots and container life cycle. Kubernetes uses it directly, without dockerd.</dd>
+      <dt>runc</dt><dd>Creates one container from a JSON spec, starts it and exits.</dd>
+    </dl></div>
+    <div class="c-sys"><h4>Linux kernel</h4><dl>
+      <dt>Namespaces</dt><dd>What a process can <b>see</b>: its own PIDs, network, mounts, hostname and IPC.</dd>
+      <dt>cgroups</dt><dd>What a process can <b>use</b>: CPU, memory, number of processes.</dd>
+      <dt>overlayfs</dt><dd>Stacks read-only image layers under one writable layer.</dd>
+      <dt>netfilter</dt><dd>NAT rules that send host port 8080 to the container.</dd>
+    </dl></div>
+    <div class="c-node"><h4>The container</h4><dl>
+      <dt>PID 1</dt><dd>The process from ENTRYPOINT and CMD. When it exits, the container stops.</dd>
+      <dt>Writable layer</dt><dd>Every change made at run time. Deleted with the container, so keep real data in a volume.</dd>
+      <dt>172.17.0.2</dt><dd>Its private address on the bridge network, reachable from the host.</dd>
+    </dl></div>
+  </div>
+  <div class="rules">
+    <p><b>A container is a process</b>There is no small virtual machine. Run <code>ps aux</code> on the host and you will see nginx, with an ordinary PID and the host's own kernel under it.</p>
+    <p><b>Image is the recipe, container is the run</b>Ten containers from one image share the same read-only layers. Each adds only its own thin writable layer.</p>
+    <p><b>Debug by step</b>Cannot connect to the Docker daemon = step 1. Pull access denied = 3. Port is already allocated = 9. Exits at once = 10, so read <code>docker logs</code>.</p>
+  </div>
+</section>
+</div>
+
+<script src="../assets/flow.js"></script>
+<script>
+(function(){
+const IMG=s=>['image nginx:latest',s], CTR=s=>['container web',s];
+const L=['PID 1','eth0','hostname'];
+Flow({
+ key:'docker', view:[1100,620], label:'Diagram of the Docker CLI, dockerd, containerd, runc, the Linux kernel and one container',
+ stateTitle:'What the host has now', cols:['Object','State','Detail'], empty:'Nothing yet. No nginx image and no container.',
+ zones:[
+  {c:'client',x:20,y:50,w:220,h:240,l:'YOUR TERMINAL'},
+  {c:'client',x:20,y:320,w:220,h:130,l:'REGISTRY',s:'Docker Hub'},
+  {c:'cp',x:280,y:50,w:400,h:320,l:'DOCKER ENGINE',s:'daemons on the host'},
+  {c:'node',x:720,y:50,w:360,h:320,l:'CONTAINER',s:'a normal process, isolated by the kernel'},
+  {c:'sys',x:280,y:400,w:800,h:200,l:'LINUX KERNEL',s:'the same kernel for host and containers'}],
+ nodes:[
+  {id:'cli',c:'client',x:36,y:100,w:188,h:66,t:'docker CLI',s:'an HTTP client'},
+  {id:'curl',c:'client',x:36,y:200,w:188,h:66,t:'browser or curl',s:'http://host:8080'},
+  {id:'hub',c:'client',x:36,y:374,w:188,h:60,t:'library/nginx',s:'manifest + layers'},
+  {id:'dockerd',c:'cp',x:300,y:104,w:360,h:106,t:'dockerd',s:'REST API on /var/run/docker.sock',chips:[['c_api','API'],['c_img','Image?'],['c_cfg','Config'],['c_net','Network']]},
+  {id:'ctrd',c:'cp',x:300,y:254,w:170,h:98,t:'containerd',s:['image store, snapshots,','container life cycle']},
+  {id:'shim',c:'cp',x:510,y:240,w:150,h:50,t:'shim',s:'one per container'},
+  {id:'runc',c:'cp',x:510,y:306,w:150,h:50,t:'runc',s:'creates it, then exits'},
+  {id:'ovl',c:'sys',x:300,y:464,w:170,h:80,t:'overlayfs',s:['stacks the layers','into one filesystem']},
+  {id:'ns',c:'sys',x:490,y:464,w:210,h:100,t:'namespaces',s:'what it can see',chips:[['c_pid','pid'],['c_nt','net'],['c_mnt','mnt'],['c_uts','uts']]},
+  {id:'cg',c:'sys',x:720,y:464,w:150,h:80,t:'cgroups',s:['what it can use:','CPU, memory, PIDs']},
+  {id:'net',c:'sys',x:890,y:464,w:170,h:80,t:'bridge + NAT',s:['docker0 · 172.17.0.1','host :8080 → :80']}],
+ cards:[
+  {id:'web',x:740,y:104,w:320,h:122,t:'web',st:'does not exist yet'},
+  {id:'rw',row:1,x:740,y:240,w:320,h:34,t:'writable layer',st:''},
+  {id:'l2',row:1,x:740,y:280,w:320,h:34,t:'nginx layers',st:''},
+  {id:'l1',row:1,x:740,y:320,w:320,h:34,t:'base OS layer',st:''}],
+ edges:{
+  api:['cli.r','dockerd.l'], dc:['dockerd.b.2','ctrd.t.4'], pull:['hub.r','ctrd.l'],
+  cs:['ctrd.r.3','shim.l'], sr:['shim.b','runc.t'], rns:['runc.b','ns.t'], rcg:['runc.b.8','cg.t'],
+  co:['ctrd.b','ovl.t'], rw:['runc.r','web.l.8'], sw:['shim.r','web.l.6'],
+  dn:'M660 150 H688 Q700 150 700 162 V373 Q700 385 712 385 H963 Q975 385 975 397 V464',
+  in:'M224 233 H248 Q260 233 260 245 V572 Q260 584 272 584 H963 Q975 584 975 572 V544',
+  nw:'M1060 504 Q1071 504 1071 492 V177 Q1071 165 1060 165'},
+ steps:[
+ {w:'client',wl:'Your terminal → Docker Engine',short:'API call',t:'The CLI turns your flags into an API request',on:['cli','dockerd'],
+  flows:[{p:'api',m:'docker CLI → dockerd: POST /containers/create?name=web  {"Image":"nginx", ...}'},{c:'c_api',m:'dockerd: request accepted on the Unix socket'}],
+  lead:'docker is only a client. The daemon, dockerd, does the work, and it may even be on another machine.',
+  b:['The CLI talks HTTP over the Unix socket <code>/var/run/docker.sock</code>. <code>DOCKER_HOST</code> or <code>docker context</code> can point it to a remote engine.',
+     '<code>-p 8080:80</code> becomes a port binding, <code>--name web</code> the name, and <code>-d</code> only tells the CLI not to stay attached.',
+     'Anyone who can write to that socket is effectively root on the host. Think twice before mounting it into a container, for example a Jenkins agent.',
+     '<b>Cannot connect to the Docker daemon</b> or <b>permission denied</b> on the socket both belong to this step.'],
+  term:'$ docker version --format \'{{.Client.Version}} → {{.Server.Version}}\'\n\n# the same API, without the CLI\n$ curl --unix-socket /var/run/docker.sock http://localhost/containers/json\n[]',
+  rows:[]},
+ {w:'cp',wl:'Docker Engine · dockerd',short:'Image check',t:'dockerd looks for the image on this host',on:['dockerd','ctrd'],
+  flows:[{c:'c_img',m:'dockerd: nginx → docker.io/library/nginx:latest. Do we have it?'},{p:'dc',m:'dockerd → containerd: look in the image store'},{p:'-dc',m:'containerd → dockerd: not found'},{p:'-api',m:'dockerd → CLI: 404 No such image: nginx:latest'}],
+  lead:'A short name is expanded first: nginx means docker.io/library/nginx:latest.',
+  b:['With no tag, Docker uses <code>latest</code>. That is only a default tag name. It does not promise the newest version.',
+     'If the image were here, Docker would <b>not</b> ask the registry whether a newer one exists. Use <code>--pull always</code> when you want that.',
+     'For anything you deploy, pin a version tag, or a digest such as <code>nginx@sha256:…</code>, so every host runs the same bytes.'],
+  term:'$ docker run -d -p 8080:80 --name web nginx\nUnable to find image \'nginx:latest\' locally\nlatest: Pulling from library/nginx',
+  rows:[]},
+ {w:'mix',wl:'Registry → Docker Engine',short:'Pull',t:'The image is pulled, layer by layer',on:['hub','ctrd','dockerd'],
+  flows:[{p:'api',m:'CLI → dockerd: POST /images/create?fromImage=nginx&tag=latest'},{p:'-pull',m:'containerd → registry: which manifest is for linux/amd64?'},{p:'pull',m:'registry → containerd: manifest, then config and layers in parallel',set:{l1:['busy','downloaded'],l2:['busy','downloaded']}}],
+  lead:'An image is a small JSON manifest that points to a list of compressed layers, each named by its SHA-256 digest.',
+  b:['One tag can cover several platforms. The engine picks the manifest that matches this host, such as amd64 or arm64.',
+     'Layers are downloaded in parallel and checked against their digest. A layer that is already on the host is skipped.',
+     'That is why Dockerfile order matters: put what changes rarely first, and your deploys only pull the last thin layers.',
+     'Failures here: <b>pull access denied</b> (wrong name or not logged in), <b>manifest unknown</b> (no such tag) and <b>toomanyrequests</b> (Docker Hub rate limit).'],
+  term:'$ docker buildx imagetools inspect nginx:latest\nMediaType: application/vnd.oci.image.index.v1+json\nManifests:\n  Platform:  linux/amd64\n  Platform:  linux/arm64/v8\n  ...',
+  rows:[IMG(['busy','pulling'])]},
+ {w:'sys',wl:'Linux kernel · overlayfs',short:'Filesystem',t:'Layers are stacked into one filesystem',on:['ctrd','ovl'],
+  flows:[{p:'co',m:'containerd → overlayfs: unpack each layer into its own directory',set:{l1:['ok','read-only'],l2:['ok','read-only']}},{p:'co',m:'containerd: prepare an empty writable directory on top',set:{rw:['wait','empty · read-write']}}],
+  lead:'The container will see one normal root filesystem. Underneath it is a stack of directories.',
+  b:['Reads fall through the stack from the top until a layer has the file.',
+     'Changing a file from the image first copies it up to the writable layer (<b>copy-on-write</b>). The image itself never changes.',
+     'Deleting a file only hides it. So <code>RUN rm</code> in a later Dockerfile line does not make the image smaller, and it does not remove a secret either.',
+     'Fresh installs of Docker Engine 29 and later keep images in containerd\'s own store. Upgraded hosts may still use the older overlay2 driver. The idea is the same.'],
+  term:'$ docker history nginx:latest\nIMAGE      CREATED BY                                SIZE\n...        CMD ["nginx" "-g" "daemon off;"]          0B\n...        STOPSIGNAL SIGQUIT                        0B\n...        EXPOSE map[80/tcp:{}]                     0B\n...        ENTRYPOINT ["/docker-entrypoint.sh"]      0B\n...        RUN /bin/sh -c set -x && ...              ...',
+  rows:[IMG(['ok','ready'])]},
+ {w:'cp',wl:'Docker Engine · dockerd',short:'Create',t:'The container is created, but nothing runs yet',on:['dockerd','cli'],
+  flows:[{p:'api',m:'CLI → dockerd: POST /containers/create (second try, the image exists now)'},{c:'c_cfg',m:'dockerd: merge image config with your flags, assign an ID',set:{web:['wait','created · not running',['id 3f9c1a7be204','cmd nginx -g "daemon off;"','no process yet']]}},{p:'-api',m:'dockerd → CLI: 201 Created {"Id":"3f9c1a7be204..."}'},{p:'api',m:'CLI → dockerd: POST /containers/3f9c1a7be204/start'}],
+  lead:'docker run is two calls: create, then start. docker create does only the first.',
+  b:['The image brings defaults: ENTRYPOINT, CMD, ENV, WORKDIR, USER and STOPSIGNAL. Your flags override them.',
+     'What you type after the image name replaces <b>CMD</b>. ENTRYPOINT stays unless you use <code>--entrypoint</code>.',
+     '<code>EXPOSE</code> in a Dockerfile is only documentation. It is <code>-p</code> that opens a port.',
+     '<b>The container name "/web" is already in use</b> comes from this step. Remove the old one with <code>docker rm web</code>.'],
+  term:'$ docker create -p 8080:80 --name web nginx\n3f9c1a7be204...\n\n$ docker ps -a\nCONTAINER ID   IMAGE   STATUS    NAMES\n3f9c1a7be204   nginx   Created   web',
+  rows:[IMG(['ok','ready']),CTR(['wait','created'])]},
+ {w:'cp',wl:'Docker Engine · containerd',short:'Hand-off',t:'dockerd hands over to containerd, the shim and runc',on:['dockerd','ctrd','shim','runc'],
+  flows:[{p:'dc',m:'dockerd → containerd (gRPC): create a task from this OCI spec'},{p:'cs',m:'containerd → shim: start one small helper process for this container'},{p:'sr',m:'shim → runc: runc create, using config.json'}],
+  lead:'Each layer has one job, and each can be replaced. That is why Kubernetes could drop dockerd and keep containerd.',
+  b:['The <b>OCI runtime spec</b> is a JSON file: command, mounts, namespaces, limits and capabilities. Any OCI runtime can run it.',
+     'The <b>shim</b> becomes the parent of your container and holds its output streams and exit code.',
+     'Because the shim is a separate process, containerd can be restarted without killing containers. With <code>"live-restore": true</code> the same is true for dockerd.'],
+  term:'$ ps -eo pid,ppid,cmd | grep -E \'dockerd|containerd\'\n  912     1  /usr/bin/containerd\n 1043     1  /usr/bin/dockerd -H fd:// --containerd=...\n 5310     1  /usr/bin/containerd-shim-runc-v2 -namespace moby -id 3f9c1a7be204...',
+  rows:[IMG(['ok','ready']),CTR(['wait','starting']),['containerd-shim',['ok','running'],'PID 5310']]},
+ {w:'sys',wl:'Linux kernel · namespaces',short:'Isolation',t:'runc asks the kernel for a private view of the system',on:['runc','ns'],
+  flows:[{p:'rns',m:'runc → kernel: clone with new namespaces'},{c:['c_pid','c_nt','c_mnt','c_uts'],m:'kernel: new pid, net, mnt, uts and ipc namespaces'},{p:'rw',m:'runc: switch the root filesystem to the overlay mount (pivot_root)',set:{web:['busy','isolated · app not started yet',['sees only its own PIDs','network: loopback only','hostname 3f9c1a7be204']]}}],
+  lead:'A namespace changes what a process can see. Together they make it look as if it has a machine to itself.',
+  b:['<b>pid</b>: its first process is PID 1 and it cannot see the host\'s processes. <b>net</b>: its own interfaces, routes and ports. <b>mnt</b>: its own mounts. <b>uts</b>: its own hostname.',
+     'By default there is no user namespace, so root in the container is UID 0 on the host too, with reduced powers. Prefer a non-root <code>USER</code>, or rootless mode.',
+     '<code>docker exec</code> simply starts another process inside these same namespaces.'],
+  term:'$ docker exec web hostname\n3f9c1a7be204\n\n$ sudo lsns -p $(docker inspect -f \'{{.State.Pid}}\' web)\n        NS TYPE   NPROCS   PID USER COMMAND\n4026532573 mnt         3  5342 root nginx: master process\n4026532576 pid         3  5342 root nginx: master process\n4026532578 net         3  5342 root nginx: master process',
+  rows:[IMG(['ok','ready']),CTR(['wait','starting']),['containerd-shim',['ok','running'],'PID 5310']]},
+ {w:'sys',wl:'Linux kernel · cgroups',short:'Limits',t:'cgroups cap resources and extra powers are dropped',on:['runc','cg'],
+  flows:[{p:'rcg',m:'runc → cgroups: new group for 3f9c1a7be204, with your limits if you set any'},{m:'runc: drop most root capabilities, apply the seccomp and AppArmor profiles',wait:1200}],
+  lead:'Namespaces limit what a container sees. cgroups limit how much it can use.',
+  b:['<b>No limit is set by default.</b> One leaking container can take all the memory of the host. Set <code>--memory</code> and <code>--cpus</code>.',
+     'Over the memory limit, the kernel kills a process in the container: exit code <b>137</b>, <code>OOMKilled: true</code>. Over the CPU limit, it is only slowed down.',
+     'Docker keeps a short list of root capabilities and blocks dozens of risky system calls. <code>--privileged</code> switches these protections off.',
+     'Kubernetes <code>resources.limits</code> end up in exactly the same place.'],
+  term:'$ docker run -d --name small --memory 256m --cpus 0.5 nginx\n\n$ docker stats --no-stream small\nNAME    CPU %   MEM USAGE / LIMIT   PIDS\nsmall   0.00%   8.1MiB / 256MiB     5',
+  rows:[IMG(['ok','ready']),CTR(['wait','starting']),['containerd-shim',['ok','running'],'PID 5310']]},
+ {w:'sys',wl:'Linux kernel · networking',short:'Network + port',t:'The container gets an IP and port 8080 is published',on:['dockerd','net'],
+  flows:[{c:'c_net',m:'dockerd: take the next free address on the default bridge → 172.17.0.2'},{p:'dn',m:'dockerd → kernel: create a veth pair, attach one end to docker0'},{p:'nw',m:'the other end becomes eth0 inside the container',set:{web:['busy','isolated · app not started yet',['sees only its own PIDs','eth0 172.17.0.2','hostname 3f9c1a7be204']]}},{p:'dn',m:'dockerd → kernel: NAT rule: host port 8080 → 172.17.0.2:80'}],
+  lead:'A veth pair is a virtual cable. One end is in the container, the other is plugged into a virtual switch called docker0.',
+  b:['Traffic going out is masqueraded behind the host\'s IP. Traffic to a published port is redirected to the container.',
+     '<code>-p 8080:80</code> listens on <b>all</b> interfaces, and Docker\'s rules take effect before ufw. Use <code>-p 127.0.0.1:8080:80</code> to keep it local.',
+     'On a network you create yourself, containers find each other by name. The default bridge has no such DNS.',
+     '<b>Bind for 0.0.0.0:8080 failed: port is already allocated</b> means something else on the host uses 8080.'],
+  term:'$ docker port web\n80/tcp -> 0.0.0.0:8080\n80/tcp -> [::]:8080\n\n$ sudo iptables -t nat -L DOCKER -n\nDNAT  tcp  --  0.0.0.0/0  0.0.0.0/0  tcp dpt:8080 to:172.17.0.2:80',
+  rows:[IMG(['ok','ready']),CTR(['wait','starting'],),['containerd-shim',['ok','running'],'PID 5310'],['port 8080',['ok','published'],'→ 172.17.0.2:80']]},
+ {w:'node',wl:'The container',short:'PID 1 starts',t:'nginx starts as PID 1 and runc leaves',on:['runc','shim','cli'],
+  flows:[{p:'rw',m:'runc start: execve("/docker-entrypoint.sh", "nginx", "-g", "daemon off;")',set:{web:['ok','running',['PID 1 nginx (host PID 5342)','eth0 172.17.0.2','hostname 3f9c1a7be204']],rw:['ok','read-write']}},{p:'sw',m:'runc exits. The shim stays as the parent and collects the logs'},{p:'-api',m:'dockerd → CLI: started. The CLI prints the container ID and returns'}],
+  lead:'The container is now simply a running process. It lives exactly as long as its PID 1 does.',
+  b:['nginx runs with <code>daemon off;</code> on purpose. If it moved to the background, PID 1 would exit and the container would stop at once.',
+     'What PID 1 and its children write to stdout and stderr is what <code>docker logs</code> shows.',
+     'If a container exits straight away, check <code>docker ps -a</code> for the exit code and then <code>docker logs web</code>.',
+     'Use the exec form, <code>CMD ["node","app.js"]</code>. With the shell form, <code>sh</code> becomes PID 1 and your app may never see the stop signal.'],
+  term:'$ docker ps\nCONTAINER ID   IMAGE   STATUS         PORTS                  NAMES\n3f9c1a7be204   nginx   Up 2 seconds   0.0.0.0:8080->80/tcp   web\n\n$ docker top web            # host PIDs\nUID    PID    PPID   CMD\nroot   5342   5310   nginx: master process nginx -g daemon off;',
+  rows:[IMG(['ok','in use']),CTR(['ok','running']),['containerd-shim',['ok','running'],'PID 5310'],['port 8080',['ok','published'],'→ 172.17.0.2:80']]},
+ {w:'mix',wl:'Client → kernel → container',short:'Traffic',t:'A request to port 8080 reaches nginx',on:['curl','net'],
+  flows:[{p:'in',m:'client → host:8080'},{p:'nw',m:'NAT: destination becomes 172.17.0.2:80 → docker0 → veth → eth0'},{p:'-nw',m:'nginx: HTTP/1.1 200 OK'},{p:'-in',m:'reply goes back, addresses translated in reverse'}],
+  lead:'The daemons are not in this path. Once the rules exist, the kernel moves the packets.',
+  b:['The app must listen on <code>0.0.0.0</code> inside the container. If it listens only on <code>127.0.0.1</code>, the port is published but the connection is reset or refused.',
+     'Requests from the host itself to <code>localhost:8080</code> can go through a small helper, <code>docker-proxy</code>, instead of the NAT rule. The result is the same.',
+     'Test from the inside out: first inside the container, then <code>172.17.0.2:80</code>, then <code>localhost:8080</code>, then from another machine.'],
+  term:'$ curl -I http://localhost:8080\nHTTP/1.1 200 OK\nServer: nginx\n\n$ docker logs web | tail -1\n172.17.0.1 - - "HEAD / HTTP/1.1" 200 0 "-" "curl/8.5.0"',
+  rows:[IMG(['ok','in use']),CTR(['ok','running']),['containerd-shim',['ok','running'],'PID 5310'],['port 8080',['ok','published'],'→ 172.17.0.2:80']]},
+ {w:'mix',wl:'The end of a container',short:'Stop + remove',t:'docker stop asks politely, docker rm deletes the layer',on:['cli','dockerd','ctrd','shim'],
+  flows:[{p:'api',m:'CLI → dockerd: POST /containers/web/stop'},{p:'dc',m:'dockerd → containerd: send the stop signal'},{p:'cs',m:'containerd → shim: signal PID 1'},{p:'sw',m:'shim → nginx: SIGQUIT, finish open requests. After 10 seconds: SIGKILL',set:{web:['idle','exited · code 0',['no process','no network','files are still here']]}},{p:'api',m:'CLI → dockerd: DELETE /containers/web',set:{web:['ghost','removed',['','','']],rw:['bad','deleted'],l2:['ok','read-only · kept'],l1:['ok','read-only · kept']}}],
+  lead:'Stopping ends the process. Removing deletes the writable layer. The image stays, ready for the next run.',
+  b:['The stop signal is SIGTERM unless the image sets another. nginx uses <b>SIGQUIT</b>, which lets it finish open requests.',
+     'If PID 1 ignores the signal, Docker waits 10 seconds and sends SIGKILL. A container that always takes 10 seconds to stop has this problem.',
+     'Files written inside the container are lost with <code>docker rm</code>. Databases and uploads belong in a volume: <code>-v data:/var/lib/mysql</code>.',
+     'Disk full on a Docker host? Start with <code>docker system df</code>.'],
+  term:'$ docker stop web && docker rm web\nweb\nweb\n\n$ docker system df\nTYPE            TOTAL   ACTIVE   RECLAIMABLE\nImages          1       0        ... (100%)\nContainers      0       0        0B',
+  rows:[IMG(['ok','kept']),CTR(['bad','removed'])]}
+ ]});
+})();
+</script>
+</body>
+</html>

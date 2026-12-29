@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A Linux pipeline, step by step</title>
+<meta name="claude:search" content="An animated ten-step walkthrough of what Linux does when you run grep piped into wc: the shell, pipe, fork, exec, file reads, the page cache and exit codes. Step through a dark diagram of the terminal, processes, kernel and disk.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="../assets/flow.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="topnav" aria-label="Topics">
+    <a class="home" href="../main.html">← All topics</a>
+    <a href="../linux/command-pipeline.html" aria-current="page">Linux</a>
+    <a href="../docker/docker-run.html">Docker</a>
+    <a href="../kubernetes/kubectl-apply.html">Kubernetes</a>
+    <a href="../jenkins/pipeline-run.html">Jenkins</a>
+    <a href="../github-actions/workflow-run.html">GitHub Actions</a>
+    <a href="../terraform/terraform-apply.html">Terraform</a>
+  </nav>
+
+<header>
+  <h1>What happens after <code>grep ERROR app.log | wc -l</code></h1>
+  <p>One short line starts two programs, connects them with a pipe and prints <b>3</b>. Step through it and watch bash, the kernel and the disk work together. Containers, CI jobs and servers are all built from these same few system calls.</p>
+  <div class="legend">
+    <span class="c-client"><i></i><b>Terminal</b> what you see</span>
+    <span class="c-cp"><i></i><b>User space</b> where programs run</span>
+    <span class="c-node"><i></i><b>Kernel</b> does the real work</span>
+    <span class="c-sys"><i></i><b>Hardware</b></span>
+    <span class="c-mix mv"><i></i><b>System call or data</b></span>
+  </div>
+</header>
+
+<div id="flow"><noscript>This walkthrough needs JavaScript to run.</noscript></div>
+
+<section class="ref">
+  <h3>What each part does</h3>
+  <div class="cards">
+    <div class="c-cp"><h4>User space</h4><dl>
+      <dt>bash</dt><dd>Reads the line, sets up the pipe, forks the children and waits for them. It never touches the log data.</dd>
+      <dt>grep</dt><dd>Reads the file and writes matching lines to file descriptor 1. It has no idea that 1 is a pipe.</dd>
+      <dt>wc -l</dt><dd>Counts newlines arriving on file descriptor 0 until end of file.</dd>
+    </dl></div>
+    <div class="c-node"><h4>Kernel</h4><dl>
+      <dt>fork · execve · wait4</dt><dd>Copy a process, replace its program, collect its exit code.</dd>
+      <dt>pipe</dt><dd>A 64 KiB in-memory buffer with a write end and a read end.</dd>
+      <dt>VFS and page cache</dt><dd>One file API over every filesystem, with recently used data kept in RAM.</dd>
+    </dl></div>
+    <div class="c-sys"><h4>File descriptors</h4><dl>
+      <dt>0 · stdin</dt><dd>Where a program reads its input. <code>&lt; file</code> changes it.</dd>
+      <dt>1 · stdout</dt><dd>Normal output. <code>&gt; file</code> and <code>|</code> change it.</dd>
+      <dt>2 · stderr</dt><dd>Errors. A plain <code>|</code> doesn't carry it, so use <code>2&gt;&amp;1 |</code> when you need it.</dd>
+    </dl></div>
+  </div>
+  <div class="rules">
+    <p><b>Fork copies, exec replaces</b>Every program you start is first a copy of its parent. Redirections happen in the gap between the two calls, so the program itself needs no code for them.</p>
+    <p><b>Both sides run at once</b>A pipeline isn't "first grep, then wc". They run together and the pipe slows down whichever side is faster.</p>
+    <p><b>Debug by step</b>Command not found = step 6. Permission denied on the file = 7. Pipeline hangs = someone still holds the write end, step 9. A CI job that passes when it should fail = 10.</p>
+  </div>
+</section>
+</div>
+
+<script src="../assets/flow.js"></script>
+<script>
+(function(){
+const row=(p,pid,st,i,o)=>[p,pid,st,i,o];
+const BASH=st=>row('bash','4120',st,'terminal','terminal');
+Flow({
+ key:'linux', view:[1100,620], label:'Diagram of a terminal, bash and its two child processes, the Linux kernel and the disk',
+ stateTitle:'Processes right now', cols:['Process','PID','State','fd 0 (in)','fd 1 (out)'], empty:'',
+ zones:[
+  {c:'client',x:20,y:50,w:210,h:270,l:'TERMINAL',s:'laptop or SSH session'},
+  {c:'cp',x:260,y:50,w:820,h:270,l:'USER SPACE',s:'your programs'},
+  {c:'node',x:260,y:350,w:820,h:250,l:'KERNEL',s:'reached only through system calls'},
+  {c:'sys',x:20,y:350,w:210,h:250,l:'HARDWARE'}],
+ nodes:[
+  {id:'term',c:'client',x:36,y:110,w:178,h:62,t:'Terminal',s:'keyboard in, text out'},
+  {id:'bash',c:'cp',x:276,y:112,w:210,h:128,t:'bash',s:['PID 4120','your login shell'],chips:[['c_parse','Parse'],['c_wait','Wait']]},
+  {id:'tty',c:'node',x:276,y:410,w:130,h:80,t:'tty driver',s:['pseudo-terminal','/dev/pts/0']},
+  {id:'proc',c:'node',x:424,y:410,w:256,h:100,t:'Process manager',s:'creates and schedules processes',chips:[['c_fork','fork'],['c_exec','execve'],['c_waitk','wait4']]},
+  {id:'vfs',c:'node',x:698,y:410,w:164,h:80,t:'VFS + page cache',s:['file API, with recent','data kept in RAM']},
+  {id:'disk',c:'sys',x:36,y:410,w:178,h:130,t:'SSD',s:['/usr/bin/bash','/usr/bin/grep','/usr/bin/wc','/var/log/app.log']}],
+ cards:[
+  {id:'screen',x:36,y:200,w:178,h:100,t:'Screen',st:'$ _'},
+  {id:'grep',x:540,y:112,w:236,h:128,t:'child 1',st:'does not exist yet'},
+  {id:'wc',x:826,y:112,w:238,h:128,t:'child 2',st:'does not exist yet'},
+  {id:'pipe',x:880,y:410,w:184,h:80,t:'pipe',st:'does not exist yet'}],
+ edges:{
+  key:['term.r','tty.l.2'], out:['tty.l.7','screen.r.7'], ttybash:['tty.t','bash.b.3'],
+  bashproc:['bash.b.75','proc.t.15'], pg:['proc.t.6','grep.b.2'],
+  arc:'M486 132 C500 132 506 98 540 98 H900 Q945 98 945 112',
+  gv:['grep.b.75','vfs.t'], gp:['grep.b.92','pipe.t.2'], pw:['pipe.t.7','wc.b.7'],
+  dv:'M214 525 H768 Q780 525 780 513 V490',
+  bashpipe:'M455 240 C455 330 600 372 700 380 H830 Q862 380 880 425',
+  wt:'M1040 240 V500 Q1040 565 975 565 H353 Q341 565 341 553 V490'},
+ notes:[[424,590,'Programs never touch the disk, the screen or each other. They ask the kernel.']],
+ steps:[
+ {w:'client',wl:'Terminal → bash',short:'Type the line',t:'Your keystrokes travel through the kernel to bash',on:['term','tty','bash'],
+  flows:[{p:'key',m:'terminal → tty driver: the characters you type, then Enter',set:{screen:['busy','$ grep ERROR app.log | wc -l']}},{p:'ttybash',m:'tty driver → bash: read(0) returns your input'}],
+  lead:'bash is an ordinary program that was asleep, blocked in a read on file descriptor 0. Your typing wakes it up.',
+  b:['A terminal window or an SSH session is connected to a <b>pseudo-terminal</b> such as <code>/dev/pts/0</code>. The kernel passes bytes between the two sides.',
+     'At the prompt, bash uses the readline library. That is what gives you line editing, history and tab completion.',
+     'While it waits for you, bash uses no CPU at all. A blocked read is how nearly every idle Linux process spends its time.'],
+  term:'$ tty\n/dev/pts/0\n\n$ echo $$        # PID of this shell\n4120\n\n$ ls -l /proc/$$/fd\n0 -> /dev/pts/0\n1 -> /dev/pts/0\n2 -> /dev/pts/0',
+  rows:[BASH(['busy','reading input'])]},
+ {w:'cp',wl:'User space · bash',short:'Parse',t:'bash splits the line into two commands',on:['bash'],
+  flows:[{c:'c_parse',m:'bash: split at | → [grep ERROR app.log] and [wc -l]'}],
+  lead:'The | character belongs to the shell. grep and wc never see it.',
+  b:['bash breaks the line into words and operators, and respects quotes while doing it. Two simple commands joined by <code>|</code> make one <b>pipeline</b>.',
+     'Variables such as <code>$HOME</code> and wildcards such as <code>*.log</code> are also expanded by the shell, before the program starts. grep receives a finished list of file names.',
+     'That is why quoting matters: <code>grep "out of memory" app.log</code> is one pattern. Without the quotes, grep would look for "out" in files named "of" and "memory".'],
+  term:'$ set -x          # show each command after expansion\n$ grep ERROR app.log | wc -l\n+ grep ERROR app.log\n+ wc -l\n3\n$ set +x',
+  rows:[BASH(['busy','parsing'])]},
+ {w:'node',wl:'Kernel · pipe',short:'Create the pipe',t:'bash asks the kernel for a pipe',on:['bash'],
+  flows:[{p:'bashpipe',m:'bash → kernel: pipe() → two new file descriptors: 3 reads, 4 writes',set:{pipe:['wait','empty · 0 of 64 KiB']}}],
+  lead:'The pipe has to exist before the two programs do, because they can only inherit it from bash.',
+  b:['<code>pipe()</code> returns two file descriptors. Bytes written to one end come out of the other, in order.',
+     'The data lives in kernel memory, not in a temporary file. The default capacity is <b>64 KiB</b>.',
+     'A file descriptor is just a small number: an index into the process\'s own table of open files, sockets, pipes and devices.'],
+  term:'$ strace -f bash -c \'grep ERROR app.log | wc -l\'\npipe2([3, 4], 0)                        = 0',
+  rows:[row('bash','4120',['busy','running'],'terminal','terminal'),row('  + pipe ends','fd 3, 4',['idle','held by bash'])]},
+ {w:'node',wl:'Kernel · process manager',short:'Fork twice',t:'bash forks itself, once per command',on:['bash','proc'],
+  flows:[{p:'bashproc',m:'bash → kernel: fork() for the first command'},{c:'c_fork',m:'kernel: copy bash → new PID 4187'},{p:'pg',m:'child 1 starts as an exact copy of bash',set:{grep:['wait','PID 4187 · still bash',['0 ← terminal','1 → terminal','3, 4  pipe ends']]}},{p:'arc',m:'bash forks again → PID 4188, for the second command',set:{wc:['wait','PID 4188 · still bash',['0 ← terminal','1 → terminal','3  pipe read end']]}}],
+  lead:'Linux has no "start this program" call. A process first copies itself, and the copy then turns into something else.',
+  b:['<code>fork()</code> returns twice: in bash it returns the child\'s PID, in the child it returns 0. That is how each one knows which it is.',
+     'The copy is cheap. Memory pages are shared and marked <b>copy-on-write</b>, so nothing is duplicated until someone writes to it.',
+     'The children inherit the environment, the working directory, the user and the open file descriptors, including the pipe.',
+     'If the system is out of PIDs or memory you see <code>fork: retry: Resource temporarily unavailable</code> here.'],
+  term:'# in the strace output, fork shows up as clone()\nclone(child_stack=NULL, flags=...|SIGCHLD) = 4187\nclone(child_stack=NULL, flags=...|SIGCHLD) = 4188\n\n$ pstree -p $$\nbash(4120)-+-bash(4187)\n           `-bash(4188)',
+  rows:[BASH(['busy','running']),row('bash (copy)','4187',['wait','just forked'],'terminal','terminal'),row('bash (copy)','4188',['wait','just forked'],'terminal','terminal')]},
+ {w:'cp',wl:'User space · the children',short:'Rewire the fds',t:'Each child connects itself to the pipe',on:['bash'],
+  flows:[{m:'child 1: dup2(4, 1) → my stdout is now the write end of the pipe',wait:1100,set:{grep:['wait','PID 4187 · still bash',['0 ← terminal','1 → pipe','2 → terminal']]}},{m:'child 2: dup2(3, 0) → my stdin is now the read end of the pipe',wait:1100,set:{wc:['wait','PID 4188 · still bash',['0 ← pipe','1 → terminal','2 → terminal']]}},{m:'everyone closes the spare copies of 3 and 4',wait:900}],
+  lead:'This short moment, after fork and before exec, is where every redirection in Linux happens.',
+  b:['<code>dup2(4, 1)</code> means "make descriptor 1 point to whatever 4 points to". From then on, anything written to stdout goes into the pipe.',
+     '<code>&gt; out.txt</code> and <code>&lt; in.txt</code> work the same way, with <code>open()</code> in place of the pipe.',
+     'Closing the unused ends matters. If any process still held the write end, wc would wait forever for more input.',
+     'stderr is untouched, so an error from grep still shows on your screen and is not counted.'],
+  term:'[pid 4187] dup2(4, 1)   = 1     # stdout → pipe\n[pid 4187] close(4)     = 0\n[pid 4188] dup2(3, 0)   = 0     # stdin ← pipe\n[pid 4188] close(3)     = 0',
+  rows:[BASH(['idle','waiting']),row('bash (copy)','4187',['wait','rewired'],'terminal','pipe'),row('bash (copy)','4188',['wait','rewired'],'pipe','terminal')]},
+ {w:'node',wl:'Kernel · execve',short:'Exec',t:'execve replaces each copy with the real program',on:['proc','vfs','disk'],
+  flows:[{p:'-pg',m:'child 1 → kernel: execve("/usr/bin/grep", ["grep","ERROR","app.log"])'},{c:'c_exec',m:'kernel: check the x permission, read the ELF header, map the new program'},{p:'dv',m:'SSD → page cache: program code, only if it is not cached already',set:{grep:['busy','PID 4187 · /usr/bin/grep',['0 ← terminal','1 → pipe','2 → terminal'],'grep'],wc:['busy','PID 4188 · /usr/bin/wc',['0 ← pipe','1 → terminal','2 → terminal'],'wc']}}],
+  lead:'The PID stays the same but everything inside the process is swapped: code, memory and arguments. The file descriptors survive, so the wiring stays.',
+  b:['First the program has to be found. The shell checks aliases, functions and builtins, then each directory in <code>$PATH</code> from left to right.',
+     'If no directory has it, you get <b>command not found</b> and exit code <b>127</b>. If the file is there but has no execute permission, it is <b>126</b>.',
+     'For a script, the kernel reads the first line (<code>#!/bin/bash</code>) and runs that interpreter instead.',
+     'This is also why <code>exec</code> at the end of a container entrypoint matters: the app takes over the PID and receives signals directly.'],
+  term:'$ type -a grep\ngrep is /usr/bin/grep\n\n[pid 4187] execve("/usr/bin/grep", ["grep", "ERROR", "app.log"], ...) = 0\n[pid 4188] execve("/usr/bin/wc", ["wc", "-l"], ...)                   = 0',
+  rows:[BASH(['idle','waiting']),row('grep','4187',['busy','running'],'terminal','pipe'),row('wc','4188',['busy','running'],'pipe','terminal')]},
+ {w:'node',wl:'Kernel · files',short:'Read the file',t:'grep opens the log and the kernel fetches it',on:['vfs','disk'],
+  flows:[{p:'gv',m:'grep → kernel: openat("app.log") → check read permission → fd 3'},{p:'dv',m:'SSD → page cache: blocks that are not in RAM yet, plus read-ahead'},{p:'-gv',m:'page cache → grep: read(3) copies the bytes into its buffer',set:{grep:['busy','PID 4187 · searching',['0 ← terminal','1 → pipe','3 ← app.log']]}}],
+  lead:'grep only knows names and file descriptors. The kernel turns those into inodes, blocks and disk reads.',
+  b:['<code>openat()</code> walks the path one directory at a time. You need execute (<code>x</code>) on every directory and read (<code>r</code>) on the file, or you get <b>Permission denied</b>.',
+     'Data comes from the <b>page cache</b> when it can. Run the same grep twice on a big file and the second run is much faster.',
+     'That cache is why <code>free -h</code> shows little "free" memory on a healthy server. Look at the <b>available</b> column instead.',
+     'grep reads in large blocks, not line by line, so it can search a file much bigger than RAM.'],
+  term:'[pid 4187] openat(AT_FDCWD, "app.log", O_RDONLY|O_NOCTTY) = 3\n[pid 4187] read(3, "INFO a\\nERROR b\\nERROR c\\n"..., 98304) = 38\n[pid 4187] read(3, "", 98304)                             = 0\n\n$ ls -l app.log\n-rw-r--r-- 1 app app 38 Dec 29 10:02 app.log',
+  rows:[BASH(['idle','waiting']),row('grep','4187',['busy','reading file'],'terminal','pipe'),row('wc','4188',['wait','blocked on pipe'],'pipe','terminal')]},
+ {w:'node',wl:'Kernel · pipe',short:'Data flows',t:'Matching lines flow through the pipe',on:['vfs'],
+  flows:[{p:'gp',m:'grep → pipe: write(1, "ERROR b\\nERROR c\\nERROR e\\n") = 24 bytes',set:{pipe:['busy','24 bytes waiting']}},{p:'pw',m:'pipe → wc: read(0) wakes up and returns the 24 bytes',set:{pipe:['wait','empty again'],wc:['busy','PID 4188 · newlines: 3',['0 ← pipe','1 → terminal','2 → terminal']]}}],
+  lead:'Both programs run at the same time, on different CPU cores if there are any free. The pipe keeps them in step.',
+  b:['If the pipe is <b>empty</b>, wc sleeps until something arrives. If it is <b>full</b>, grep sleeps until wc has read some. This is called backpressure.',
+     'So a pipeline can process a 100 GB file with only a little memory.',
+     'grep collects output into blocks when it writes to a pipe. For live logs use <code>tail -f app.log | grep --line-buffered ERROR</code>, or matches appear late.',
+     'If the reader quits early, as in <code>grep … | head -1</code>, the writer\'s next write is answered with <b>SIGPIPE</b> and it stops.'],
+  term:'[pid 4187] write(1, "ERROR b\\nERROR c\\nERROR e\\n", 24) = 24\n[pid 4188] read(0, "ERROR b\\nERROR c\\nERROR e\\n", 16320) = 24',
+  rows:[BASH(['idle','waiting']),row('grep','4187',['busy','writing'],'terminal','pipe'),row('wc','4188',['busy','counting'],'pipe','terminal')]},
+ {w:'mix',wl:'Kernel → terminal',short:'End of file',t:'grep exits, wc sees end of file and prints 3',on:['tty','term'],
+  flows:[{m:'grep: no more input → exit_group(0), which closes the write end of the pipe',wait:1000,set:{grep:['idle','PID 4187 · exited, code 0',['all descriptors closed','','']],pipe:['wait','no writers left']}},{p:'pw',m:'pipe → wc: read(0) returns 0 bytes, which means end of file'},{p:'wt',m:'wc → tty driver: write(1, "3\\n")'},{p:'out',m:'tty driver → terminal: draw the result',set:{screen:['ok','$ grep ERROR app.log | wc -l',['3']],wc:['idle','PID 4188 · exited, code 0',['all descriptors closed','','']],pipe:['idle','freed']}}],
+  lead:'There is no special end marker in the data. End of file simply means the pipe is empty and nobody has the write end open any more.',
+  b:['When a process exits, the kernel closes all of its descriptors. That close is the signal wc was waiting for.',
+     'wc can only print now, because it can\'t know the total until its input has ended.',
+     'wc\'s stdout is still the terminal, so its output goes to your screen through the tty driver.'],
+  term:'[pid 4187] exit_group(0)          = ?\n[pid 4188] read(0, "", 16320)     = 0     # end of file\n[pid 4188] write(1, "3\\n", 2)     = 2\n[pid 4188] exit_group(0)          = ?',
+  rows:[BASH(['idle','waiting']),row('grep','4187',['idle','exited 0'],'closed','closed'),row('wc','4188',['idle','exited 0'],'closed','closed')]},
+ {w:'mix',wl:'Kernel → bash',short:'Exit codes',t:'bash collects the exit codes and shows the prompt',on:['proc','bash','tty','term'],
+  flows:[{c:'c_waitk',m:'kernel: SIGCHLD to bash, exit codes ready to collect'},{p:'-bashproc',m:'kernel → bash: wait4() returns 4187 → 0, then 4188 → 0',set:{grep:['ghost','process gone',['','','']],wc:['ghost','process gone',['','','']],pipe:['ghost','gone']}},{c:'c_wait',m:'bash: $? = exit code of the last command in the pipeline = 0'},{p:'-ttybash',m:'bash → tty driver: print the prompt'},{p:'out',m:'tty driver → terminal: $ _',set:{screen:['ok','$ grep ERROR app.log | wc -l',['3','$ _']]}}],
+  lead:'Exit codes are how scripts and CI systems decide between pass and fail: 0 is success and anything else is not.',
+  b:['Until the parent calls <code>wait</code>, a finished child stays in the process table as a <b>zombie</b> (state Z). It holds only its PID and exit code.',
+     'A pipeline reports the exit code of its <b>last</b> command. If app.log were missing, grep would fail with 2 but <code>$?</code> would still be 0, from wc.',
+     'In scripts and CI, start with <code>set -euo pipefail</code> so that a failure anywhere in the pipeline counts.',
+     'Take care with grep there: it exits 1 when it simply finds no match.'],
+  term:'$ grep ERROR missing.log | wc -l\ngrep: missing.log: No such file or directory\n0\n$ echo "${PIPESTATUS[@]}"\n2 0\n\n$ set -o pipefail\n$ grep ERROR missing.log | wc -l; echo "exit $?"\ngrep: missing.log: No such file or directory\n0\nexit 2',
+  rows:[BASH(['ok','at the prompt'])]}
+ ]});
+})();
+</script>
+</body>
+</html>
